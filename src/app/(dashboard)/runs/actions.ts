@@ -73,10 +73,11 @@ export async function createTestRun(formData: FormData) {
   const name = formData.get("name") as string;
   const agentId = formData.get("agentId") as string;
   const scenarioIds = formData.getAll("scenarioIds") as string[];
-  const livekitAgentName = formData.get("livekitAgentName") as string;
+  // livekitAgentName is optional now - both agents run locally
+  const livekitAgentName = (formData.get("livekitAgentName") as string) || "local-agents";
 
-  if (!name || !agentId || scenarioIds.length === 0 || !livekitAgentName) {
-    throw new Error("Name, agent, LiveKit agent name, and at least one scenario are required");
+  if (!name || !agentId || scenarioIds.length === 0) {
+    throw new Error("Name, agent, and at least one scenario are required");
   }
 
   const [run] = await db

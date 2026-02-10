@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """
-Voila Caller Agent - Simulates a realistic caller for voice agent testing.
+Voila Test Caller Agent - Scenario-based voice agent testing.
 
-This agent connects to a LiveKit room and interacts with the agent under test
-using voice. It uses:
-- Deepgram Nova 2 for speech-to-text
-- Groq Llama 3.1 for generating caller responses
-- fal.ai F5 TTS for text-to-speech
+This is the TEST agent that:
+1. Fetches test scenario from Voila (persona, goal, initial message)
+2. Calls the Responder Agent (agent under test) with the scenario
+3. Acts as the caller based on the scenario's persona and goals
+4. Tracks conversation progress and reports to Voila
+
+Uses:
+- Deepgram Nova 2 for STT (transcribing responder's speech)
+- Groq Llama 3.1 for generating scenario-driven responses
+- Freya TTS for speaking as the test caller
 
 Usage:
     python main.py --session-id <session-id>
 """
+
+# Early startup print for debugging
+print("[CallerAgent] Module loading...")
 
 import argparse
 import asyncio
@@ -33,6 +41,7 @@ from config import Config
 from conversation_manager import ConversationManager
 from persona_handler import Scenario, build_system_prompt, fetch_scenario
 from tts_falai import FalAITTS
+from cloudinary_upload import is_cloudinary_configured, upload_audio
 
 
 class LatencyTracker:
@@ -132,6 +141,7 @@ class CallerAgent:
         )
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
+        self.session_audio: list[bytes] = []  # Collect all TTS audio for session recording
 
         # Initialize OpenAI client pointing to Groq
         self.llm_client = AsyncOpenAI(
@@ -177,8 +187,8 @@ class CallerAgent:
         response = await self.llm_client.chat.completions.create(
             model=self.config.groq_model,
             messages=messages,
-            max_tokens=90,  # Increased from 80 for more complete responses
-            temperature=0.8,  # Higher for more variety and natural conversation
+            max_tokens=100,
+            temperature=0.8,
         )
         self.latency_tracker.mark("llm_complete")
 
@@ -219,16 +229,31 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
     audio_buffer: list[rtc.AudioFrame] = []
     is_agent_speaking = False
     silence_frames = 0
-    SILENCE_THRESHOLD = 25  # ~500ms of silence at 20ms frames (reduced for faster response)
+    SILENCE_THRESHOLD = 15  # ~300ms of silence at 20ms frames (faster response)
 
     # Connect to LiveKit room
     print(f"[CallerAgent] Connecting to room: {scenario.room_name}")
     room = rtc.Room()
 
+    # Track if responder is ready (signaled via data channel)
+    responder_ready = asyncio.Event()
+
     # Event handlers for debugging
     @room.on("participant_connected")
     def on_participant_connected(participant: rtc.RemoteParticipant):
         print(f"[CallerAgent] Participant joined: {participant.identity}")
+
+    @room.on("data_received")
+    def on_data_received(data: rtc.DataPacket):
+        nonlocal responder_ready
+        try:
+            message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
+            print(f"[CallerAgent] Data received: {message}")
+            if "RESPONDER_READY" in message:
+                print("[CallerAgent] Responder signaled READY!")
+                responder_ready.set()
+        except Exception as e:
+            print(f"[CallerAgent] Error handling data: {e}")
 
     @room.on("participant_disconnected")
     def on_participant_disconnected(participant: rtc.RemoteParticipant):
@@ -310,13 +335,26 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
         await room.disconnect()
         return
 
-    print("[CallerAgent] User's agent ready! Proceeding with initial message...")
+    print("[CallerAgent] User's agent connected! Waiting for READY signal...")
 
-    # NOW speak initial message (user's agent is confirmed ready)
+    # Wait for the responder to signal it's ready (audio stream created and listening)
+    try:
+        await asyncio.wait_for(responder_ready.wait(), timeout=10.0)
+        print("[CallerAgent] Received READY signal from responder!")
+    except asyncio.TimeoutError:
+        print("[CallerAgent] WARNING: Timed out waiting for READY signal, proceeding anyway...")
+
+    # Small additional delay to ensure everything is truly ready
+    await asyncio.sleep(0.3)
+
+    print("[CallerAgent] Starting conversation...")
+
+    # NOW speak initial message (responder has confirmed it's listening)
     if scenario.initial_message:
         print(f"[CallerAgent] Speaking initial message: {scenario.initial_message}")
         await speak(agent, audio_source, scenario.initial_message)
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
+        print("[CallerAgent] Initial message sent!")
     else:
         print("[CallerAgent] No initial message specified")
 
@@ -358,7 +396,10 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
                     print(f"[CallerAgent] Agent said: {agent_text}")
                     await agent.conv_manager.report_turn("agent", agent_text)
 
-                    # Check if conversation should end
+                    # Check if conversation should end (from API 400 or max turns)
+                    if agent.conv_manager.ended:
+                        print("[CallerAgent] Session ended by API, stopping")
+                        break
                     if agent.conv_manager.should_end:
                         print("[CallerAgent] Max turns reached, ending")
                         break
@@ -374,6 +415,11 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
                     # Log latency breakdown for this turn
                     agent.latency_tracker.log_turn_latency()
 
+                    # Check if we should end after this turn
+                    if agent.conv_manager.ended or agent.conv_manager.should_end:
+                        print(f"[CallerAgent] Ending after turn: ended={agent.conv_manager.ended}, should_end={agent.conv_manager.should_end}")
+                        break
+
                 # Reset state
                 audio_buffer = []
                 is_agent_speaking = False
@@ -384,6 +430,27 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
             break
 
     print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
+
+    # Upload complete session recording to Cloudinary
+    if is_cloudinary_configured() and agent.session_audio:
+        print(f"[CallerAgent] Uploading session recording ({len(agent.session_audio)} utterances)...")
+        combined_pcm = b"".join(agent.session_audio)
+
+        # Create WAV with proper header
+        wav_buffer = io.BytesIO()
+        with wave.open(wav_buffer, "wb") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)  # 16-bit
+            wav_file.setframerate(24000)
+            wav_file.writeframes(combined_pcm)
+
+        wav_data = wav_buffer.getvalue()
+        duration_secs = len(combined_pcm) / (24000 * 2)  # 24kHz, 16-bit mono
+        print(f"[CallerAgent] Session audio: {len(wav_data)} bytes, ~{duration_secs:.1f} seconds")
+
+        upload_result = await upload_audio(wav_data, agent.session_id, role="caller_session")
+        if upload_result:
+            print(f"[CallerAgent] Session recording uploaded: {upload_result.get('secure_url')}")
 
     # Cleanup
     await room.disconnect()
@@ -457,9 +524,63 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
         return ""
 
 
+async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, target_rate: int = 24000) -> int:
+    """
+    Process WAV audio data and publish to LiveKit.
+
+    Args:
+        wav_data: WAV audio bytes
+        audio_source: LiveKit audio source
+        target_rate: Target sample rate
+
+    Returns:
+        Number of samples published
+    """
+    # Decode WAV bytes
+    with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
+        sample_rate = wav_file.getframerate()
+        num_channels = wav_file.getnchannels()
+        pcm_data = wav_file.readframes(wav_file.getnframes())
+
+    # Convert to int16 numpy array
+    samples = np.frombuffer(pcm_data, dtype=np.int16)
+
+    # If stereo, convert to mono by averaging channels
+    if num_channels == 2:
+        samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+
+    # Resample if needed (audio_source expects 24kHz)
+    if sample_rate != target_rate:
+        # Simple linear interpolation resampling
+        original_length = len(samples)
+        target_length = int(original_length * target_rate / sample_rate)
+        indices = np.linspace(0, original_length - 1, target_length)
+        samples = np.interp(indices, np.arange(original_length), samples).astype(
+            np.int16
+        )
+
+    # Push audio in chunks (20ms frames = 480 samples at 24kHz)
+    frame_size = 480
+    for i in range(0, len(samples), frame_size):
+        chunk = samples[i : i + frame_size]
+        if len(chunk) < frame_size:
+            # Pad the last chunk with zeros
+            chunk = np.pad(chunk, (0, frame_size - len(chunk)))
+
+        frame = rtc.AudioFrame(
+            data=chunk.tobytes(),
+            sample_rate=target_rate,
+            num_channels=1,
+            samples_per_channel=frame_size,
+        )
+        await audio_source.capture_frame(frame)
+
+    return len(samples)
+
+
 async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) -> None:
     """
-    Synthesize and publish speech to LiveKit.
+    Synthesize and publish speech to LiveKit using streaming for lower latency.
 
     Args:
         agent: The caller agent
@@ -467,68 +588,82 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
         text: Text to speak
     """
     try:
-        # TTS synthesis
+        # Use streaming for lower latency - start playing as chunks arrive
+        print(f"[speak] Starting TTS for: {text[:50]}...")
         agent.latency_tracker.mark("tts_start")
-        wav_data = await agent.tts.synthesize(text)
-        agent.latency_tracker.mark("tts_complete")
+        total_samples = 0
+        first_chunk = True
+        all_audio = []  # Collect for debug saving
 
-        if not wav_data:
-            return
+        print(f"[speak] Calling agent.tts.stream()...")
+        async for audio_chunk in agent.tts.stream(text):
+            if first_chunk:
+                agent.latency_tracker.mark("tts_first_chunk")
+                agent.latency_tracker.mark("audio_publish_start")
+                first_chunk = False
+
+            all_audio.append(audio_chunk)
+
+            # Process and publish this chunk immediately
+            if audio_chunk and len(audio_chunk) > 44:  # Has content beyond WAV header
+                try:
+                    samples = await process_wav_chunk(audio_chunk, audio_source)
+                    total_samples += samples
+                except Exception as e:
+                    # May fail if chunk is raw PCM without WAV header
+                    # In that case, publish raw samples
+                    samples = np.frombuffer(audio_chunk, dtype=np.int16)
+                    frame_size = 480
+                    for i in range(0, len(samples), frame_size):
+                        chunk = samples[i : i + frame_size]
+                        if len(chunk) < frame_size:
+                            chunk = np.pad(chunk, (0, frame_size - len(chunk)))
+                        frame = rtc.AudioFrame(
+                            data=chunk.tobytes(),
+                            sample_rate=24000,
+                            num_channels=1,
+                            samples_per_channel=frame_size,
+                        )
+                        await audio_source.capture_frame(frame)
+                    total_samples += len(samples)
+
+        agent.latency_tracker.mark("tts_complete")
+        agent.latency_tracker.mark("audio_publish_complete")
 
         # Save audio for debugging if DEBUG_AUDIO is set
-        if os.environ.get("DEBUG_AUDIO"):
+        if os.environ.get("DEBUG_AUDIO") and all_audio:
             debug_dir = os.path.join(os.getcwd(), "debug_audio")
             os.makedirs(debug_dir, exist_ok=True)
             timestamp = int(asyncio.get_event_loop().time() * 1000)
             filename = f"{debug_dir}/tts_{agent.session_id[:8]}_{timestamp}.wav"
-            with open(filename, "wb") as f:
-                f.write(wav_data)
-            print(f"[CallerAgent] Saved debug audio: {filename}")
 
-        # Decode WAV bytes
-        with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
-            sample_rate = wav_file.getframerate()
-            num_channels = wav_file.getnchannels()
-            pcm_data = wav_file.readframes(wav_file.getnframes())
+            # Combine all audio chunks
+            raw_audio = b"".join(all_audio)
 
-        # Convert to int16 numpy array
-        samples = np.frombuffer(pcm_data, dtype=np.int16)
+            # Check if it's already a WAV file (starts with RIFF header)
+            if raw_audio[:4] == b"RIFF":
+                with open(filename, "wb") as f:
+                    f.write(raw_audio)
+            else:
+                # It's raw PCM - create WAV file with proper header
+                # Freya TTS returns 24kHz mono 16-bit audio
+                with wave.open(filename, "wb") as wav_file:
+                    wav_file.setnchannels(1)
+                    wav_file.setsampwidth(2)  # 16-bit
+                    wav_file.setframerate(24000)
+                    wav_file.writeframes(raw_audio)
 
-        # If stereo, convert to mono by averaging channels
-        if num_channels == 2:
-            samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+            print(f"[CallerAgent] Saved debug audio: {filename} ({len(raw_audio)} bytes)")
 
-        # Resample if needed (audio_source expects 24kHz)
-        target_rate = 24000
-        if sample_rate != target_rate:
-            # Simple linear interpolation resampling
-            original_length = len(samples)
-            target_length = int(original_length * target_rate / sample_rate)
-            indices = np.linspace(0, original_length - 1, target_length)
-            samples = np.interp(indices, np.arange(original_length), samples).astype(
-                np.int16
-            )
-            print(f"[CallerAgent] Resampled from {sample_rate}Hz to {target_rate}Hz")
+        # Collect audio for session-wide recording (uploaded at end)
+        if all_audio:
+            raw_audio = b"".join(all_audio)
+            # Strip WAV header if present (we'll add one header at the end)
+            if raw_audio[:4] == b"RIFF":
+                raw_audio = raw_audio[44:]  # Skip WAV header
+            agent.session_audio.append(raw_audio)
 
-        # Push audio in chunks (20ms frames = 480 samples at 24kHz)
-        agent.latency_tracker.mark("audio_publish_start")
-        frame_size = 480
-        for i in range(0, len(samples), frame_size):
-            chunk = samples[i : i + frame_size]
-            if len(chunk) < frame_size:
-                # Pad the last chunk with zeros
-                chunk = np.pad(chunk, (0, frame_size - len(chunk)))
-
-            frame = rtc.AudioFrame(
-                data=chunk.tobytes(),
-                sample_rate=target_rate,
-                num_channels=1,
-                samples_per_channel=frame_size,
-            )
-            await audio_source.capture_frame(frame)
-
-        agent.latency_tracker.mark("audio_publish_complete")
-        print(f"[CallerAgent] Published {len(samples)} samples of audio")
+        print(f"[CallerAgent] Published {total_samples} samples of audio (streaming)")
 
     except Exception as e:
         print(f"[CallerAgent] TTS/publish error: {e}")

@@ -76,7 +76,7 @@ CRITICAL INSTRUCTIONS - YOU MUST FOLLOW THESE:
 
 3. **Stay on topic**: If they answered your question, acknowledge the answer before asking something new
 
-4. **Keep it brief**: 1-2 sentences, under 30 words total, like a real phone call
+4. **VERY SHORT RESPONSES**: Maximum 1-2 SHORT sentences. Under 20 words TOTAL. Like a real phone call
 
 5. **Natural flow**: Use acknowledgments ("Got it", "Perfect", "Okay", "Thanks") when they answer you
 

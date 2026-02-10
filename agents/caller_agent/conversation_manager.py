@@ -69,12 +69,14 @@ class ConversationManager:
                 timeout=30.0,
             )
 
-            # If session already ended, gracefully ignore
+            # If session already ended or failed, gracefully stop
             if response.status_code == 400:
                 error_data = response.json()
-                if "already ended" in error_data.get("error", "").lower():
+                error_msg = error_data.get("error", "").lower()
+                if "already ended" in error_msg or "already failed" in error_msg:
                     self.ended = True
                     self.end_reason = "session_already_ended"
+                    print(f"[ConversationManager] Session already ended/failed, stopping")
                     return {"status": "ended", "endReason": "session_already_ended"}
 
             response.raise_for_status()

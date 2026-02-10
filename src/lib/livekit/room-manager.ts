@@ -31,6 +31,11 @@ export async function createRoom(
     name: roomName,
     emptyTimeout: options.emptyTimeout ?? 300, // 5 minutes
     maxParticipants: options.maxParticipants ?? 10,
+    // Enable agent analytics (requires LiveKit Cloud agent infrastructure for full features)
+    metadata: JSON.stringify({
+      type: "voila-voice-test",
+      createdAt: new Date().toISOString(),
+    }),
   });
 
   return {

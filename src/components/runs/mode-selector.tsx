@@ -3,8 +3,6 @@
 import { useState } from "react";
 import { MessageSquare, Mic } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 interface ModeSelectorProps {
@@ -76,22 +74,13 @@ export function ModeSelector({ livekitConfigured }: ModeSelectorProps) {
       </div>
 
       {mode === "voice" && (
-        <>
-          <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
-            Voice tests use real-time audio processing and cost significantly more than text simulations.
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="livekitAgentName">LiveKit Agent Name</Label>
-            <Input
-              id="livekitAgentName"
-              name="livekitAgentName"
-              placeholder="e.g., CA_FSVP9ygdpKzZ"
-            />
-            <p className="text-xs text-muted-foreground">
-              Your LiveKit Cloud agent name to test. Found in LiveKit Console under Agents.
-            </p>
-          </div>
-        </>
+        <div className="rounded-md border border-blue-500/50 bg-blue-500/10 p-3 text-sm text-blue-600 dark:text-blue-400">
+          <p className="font-medium">Local Voice Testing</p>
+          <p className="text-xs mt-1 opacity-80">
+            Both support and caller agents run locally using Freya TTS streaming.
+            No LiveKit Cloud agent dispatch required.
+          </p>
+        </div>
       )}
 
       <input type="hidden" name="mode" value={mode} />

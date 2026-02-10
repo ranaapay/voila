@@ -115,12 +115,7 @@ async def entrypoint(ctx: JobContext):
 
     # Configure LLM based on model
     initial_ctx = llm.ChatContext()
-    initial_ctx.messages.append(
-        llm.ChatMessage(
-            role="system",
-            content=system_prompt,
-        )
-    )
+    initial_ctx.add_message(role="system", content=system_prompt)
 
     # Map Voila model names to LiveKit LLM providers
     if model.startswith("gpt-"):
@@ -205,8 +200,16 @@ async def entrypoint(ctx: JobContext):
 if __name__ == "__main__":
     # Run the agent worker
     # This registers with LiveKit Cloud and listens for dispatch events
+    # Agent name must match what's configured in the test run for dispatch to work
+    agent_name = os.environ.get("LIVEKIT_AGENT_NAME", "")
+    if agent_name:
+        logger.info(f"[VoilaAgent] Registering with agent_name: {agent_name}")
+    else:
+        logger.warning("[VoilaAgent] No LIVEKIT_AGENT_NAME set - will accept any dispatch")
+
     cli.run_app(
         WorkerOptions(
             entrypoint_fnc=entrypoint,
+            agent_name=agent_name,
         )
     )

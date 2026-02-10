@@ -53,6 +53,9 @@ export async function GET(request: NextRequest) {
       systemPrompt: agent.systemPrompt,
       model: agent.model,
       temperature: agent.temperature ?? 0.7,
+      // Include room credentials for local agent to connect
+      roomName: session.roomName,
+      agentToken: session.agentToken,
     });
   } catch (error) {
     console.error("Failed to get agent config:", error);
