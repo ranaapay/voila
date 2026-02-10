@@ -13,6 +13,12 @@ export interface SpawnParams {
   callerToken: string;
 }
 
+export interface SupportAgentSpawnParams {
+  sessionId: string;
+  roomName: string;
+  agentToken: string;
+}
+
 export interface SpawnResult {
   processId: string;
   spawned: boolean;
@@ -33,8 +39,15 @@ export function getSpawnMode(): SpawnMode {
 /**
  * Get the caller agent directory path
  */
-function getAgentPath(): string {
+function getCallerAgentPath(): string {
   return path.join(process.cwd(), "agents", "caller_agent", "main.py");
+}
+
+/**
+ * Get the support agent directory path
+ */
+function getSupportAgentPath(): string {
+  return path.join(process.cwd(), "agents", "support_agent", "main.py");
 }
 
 /**
@@ -70,7 +83,7 @@ export async function spawnCallerAgent(
  * Spawn a local Python process
  */
 async function spawnLocalAgent(params: SpawnParams): Promise<SpawnResult> {
-  const agentPath = getAgentPath();
+  const agentPath = getCallerAgentPath();
   const pythonPath = getPythonPath();
 
   console.log(`[CallerAgentSpawner] Spawning local agent for session ${params.sessionId}`);
@@ -104,9 +117,9 @@ async function spawnLocalAgent(params: SpawnParams): Promise<SpawnResult> {
 
     const proc = spawn(
       pythonPath,
-      ["-u", agentPath, "--session-id", params.sessionId],
+      ["-B", "-u", agentPath, "--session-id", params.sessionId],
       {
-        env,
+        env: { ...env, PYTHONDONTWRITEBYTECODE: "1" },
         stdio: ["ignore", "pipe", "pipe"],
         detached: false,
       }
@@ -324,4 +337,171 @@ export async function cleanupAllAgents(): Promise<void> {
   );
 
   await Promise.allSettled(cleanupPromises);
+}
+
+/**
+ * Spawn a local support agent (customer support side)
+ */
+export async function spawnSupportAgent(
+  params: SupportAgentSpawnParams
+): Promise<SpawnResult> {
+  const agentPath = getSupportAgentPath();
+  const pythonPath = getPythonPath();
+  const supportSessionId = `support-${params.sessionId}`;
+
+  console.log(`[ResponderAgentSpawner] Spawning local support agent for session ${params.sessionId}`);
+  console.log(`[ResponderAgentSpawner] Python path: ${pythonPath}`);
+  console.log(`[ResponderAgentSpawner] Agent path: ${agentPath}`);
+
+  // Check if agent file exists
+  const fs = await import("fs");
+  if (!fs.existsSync(agentPath)) {
+    const error = `Support agent not found at ${agentPath}`;
+    console.error(`[ResponderAgentSpawner] ${error}`);
+    return {
+      processId: "none",
+      spawned: false,
+      error,
+      cleanup: async () => {},
+    };
+  }
+
+  // Build environment for the Python process
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    SESSION_ID: params.sessionId,
+    VOILA_API_URL: process.env.VOILA_API_URL || "http://localhost:3000",
+  };
+
+  return new Promise((resolve) => {
+    let spawnError: string | null = null;
+    let stderrOutput = "";
+    let resolved = false;
+
+    const proc = spawn(
+      pythonPath,
+      ["-B", "-u", agentPath, "--session-id", params.sessionId],
+      {
+        env: { ...env, PYTHONDONTWRITEBYTECODE: "1" },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: false,
+      }
+    );
+
+    const processId = `support-local-${proc.pid}`;
+
+    // Log stdout
+    proc.stdout?.on("data", (data: Buffer) => {
+      const message = data.toString().trim();
+      if (message) {
+        console.log(`[Responder ${params.sessionId.slice(0, 8)}] ${message}`);
+      }
+    });
+
+    // Capture stderr for error reporting
+    proc.stderr?.on("data", (data: Buffer) => {
+      const message = data.toString().trim();
+      if (message) {
+        console.error(`[Responder ${params.sessionId.slice(0, 8)}] ERROR: ${message}`);
+        stderrOutput += message + "\n";
+      }
+    });
+
+    // Handle spawn error
+    proc.on("error", (error) => {
+      console.error(`[ResponderAgentSpawner] Spawn error:`, error);
+      spawnError = `Failed to spawn Python process: ${error.message}`;
+      activeProcesses.delete(supportSessionId);
+
+      if (!resolved) {
+        resolved = true;
+        resolve({
+          processId,
+          spawned: false,
+          error: spawnError,
+          cleanup: async () => {},
+        });
+      }
+    });
+
+    // Handle early exit
+    proc.on("exit", (code, signal) => {
+      console.log(
+        `[ResponderAgentSpawner] Agent ${params.sessionId.slice(0, 8)} exited with code ${code}, signal ${signal}`
+      );
+      activeProcesses.delete(supportSessionId);
+
+      if (!resolved && code !== 0) {
+        resolved = true;
+        let errorMsg = `Support agent exited with code ${code}`;
+
+        if (stderrOutput.includes("ModuleNotFoundError")) {
+          const match = stderrOutput.match(/ModuleNotFoundError: No module named '([^']+)'/);
+          const moduleName = match ? match[1] : "unknown";
+          errorMsg = `Missing Python module: ${moduleName}. Run: cd agents/support_agent && pip install -r requirements.txt`;
+        } else if (stderrOutput) {
+          const lines = stderrOutput.trim().split("\n");
+          errorMsg = lines[lines.length - 1] || errorMsg;
+        }
+
+        resolve({
+          processId,
+          spawned: false,
+          error: errorMsg,
+          cleanup: async () => {},
+        });
+      }
+    });
+
+    // Track the process
+    activeProcesses.set(supportSessionId, proc);
+
+    // Give it a moment to fail on import errors
+    setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        resolve({
+          processId,
+          spawned: true,
+          error: null,
+          cleanup: async () => {
+            try {
+              if (!proc.killed) {
+                proc.kill("SIGTERM");
+                await new Promise((r) => setTimeout(r, 1000));
+                if (!proc.killed) {
+                  proc.kill("SIGKILL");
+                }
+              }
+              activeProcesses.delete(supportSessionId);
+            } catch (error) {
+              console.error(`[ResponderAgentSpawner] Cleanup error:`, error);
+            }
+          },
+        });
+      }
+    }, 2000);
+  });
+}
+
+/**
+ * Kill a support agent by session ID
+ */
+export async function killSupportAgent(sessionId: string): Promise<void> {
+  const supportSessionId = `support-${sessionId}`;
+  const process = activeProcesses.get(supportSessionId);
+  if (!process) {
+    console.log(`[ResponderAgentSpawner] No active process for session ${sessionId}`);
+    return;
+  }
+
+  if (typeof process !== "string") {
+    try {
+      process.kill("SIGTERM");
+    } catch (error) {
+      console.error(`[ResponderAgentSpawner] Failed to kill local process:`, error);
+    }
+  }
+
+  activeProcesses.delete(supportSessionId);
 }

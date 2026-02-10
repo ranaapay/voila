@@ -26,11 +26,24 @@ export async function POST(
       );
     }
 
-    if (session.status !== "pending") {
+    // Allow starting if pending, or if already connecting (agents already spawned)
+    if (session.status !== "pending" && session.status !== "connecting") {
       return NextResponse.json(
         { error: `Cannot start session in ${session.status} status` },
         { status: 400 }
       );
+    }
+
+    // If already connecting with agents spawned, just return success
+    if (session.status === "connecting" && session.callerAgentSpawned) {
+      console.log(`[StartSession] Session already started for ${sessionId}`);
+      return NextResponse.json({
+        status: "connecting",
+        callerAgentNodeId: session.callerAgentProcessId,
+        callerAgentSpawned: session.callerAgentSpawned,
+        callerAgentError: session.callerAgentError,
+        startedAt: new Date().toISOString(),
+      });
     }
 
     // Update status to connecting

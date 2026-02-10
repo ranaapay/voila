@@ -1,0 +1,194 @@
+# Voila — MVP Voice AI Evaluation Tool
+
+## Overview
+A web-based product that lets users test voice AI agents by simulating multi-turn conversations and scoring them with LLM-as-judge. Text-level simulation first (no real phone calls in MVP).
+
+**Core flow:** Define scenarios → Run simulated conversations → Score with LLM-as-judge → Dashboard
+
+## Tech Stack
+
+| Layer | Choice | Why |
+|-------|--------|-----|
+| Framework | **Next.js 15 (App Router)** | Full-stack TypeScript, single deploy, server components |
+| Database | **SQLite via libsql** | Zero-config for MVP. Migrate to Postgres later |
+| ORM | **Drizzle ORM** | Type-safe, lightweight, great SQLite support |
+| LLM SDK | **Vercel AI SDK** + OpenAI | Provider-agnostic, streaming built-in, easy to swap models |
+| UI | **Tailwind CSS v4 + shadcn/ui** | Fast to build, production-quality components |
+| Validation | **Zod** | Runtime validation + TypeScript inference |
+| Auth | **None (MVP)** | Single-user. Add auth post-MVP |
+
+## Data Model
+
+### Core Entities
+
+**agents** — The voice agent being tested
+- `id`, `name`, `description`, `systemPrompt`, `model` (default gpt-4o), `toolsConfig` (JSON), `temperature`
+
+**scenarios** — Test scenarios
+- `id`, `name`, `description`, `personaDescription`, `goal`, `successCriteria`, `initialMessage`, `maxTurns` (default 20), `tags` (JSON)
+
+**testRuns** — A batch execution of scenarios against an agent
+- `id`, `name`, `agentId` (FK), `status` (pending/running/completed/failed), `totalConversations`, `completedConversations`, `aggregateScore`, `totalTokensUsed`, `totalCostCents`
+
+**testRunScenarios** — Join table (testRun ↔ scenario)
+
+**conversations** — Individual simulated conversation
+- `id`, `testRunId` (FK), `scenarioId` (FK), `status`, `turnCount`, `stopReason`, `transcript` (JSON array of turns), `tokensUsed`, `costCents`, `durationMs`
+
+**evaluations** — LLM-as-judge results for a conversation
+- `id`, `conversationId` (FK), `testRunId` (FK), `status`, `overallScore` (1-10), `passFail`
+
+**evaluationScores** — Per-metric scores
+- `id`, `evaluationId` (FK), `metricName`, `score` (1-10), `reasoning`, `maxScore`
+
+**metrics** — Evaluation metric definitions
+- `id`, `name`, `description`, `rubric`, `scoreRange` (default 10), `isDefault`
+
+## Simulation Engine (`src/lib/simulation/engine.ts`)
+
+Two LLM instances talk to each other:
+- **Caller LLM** (gpt-4o-mini): Plays the persona, pursues the scenario goal
+- **Agent LLM** (configured model): Uses the agent's system prompt
+
+Turn loop:
+1. Caller sends message → Agent responds → repeat
+2. Stop conditions: max turns reached, caller signals `[CONVERSATION_END]`, or error
+3. Track tokens and cost per turn via Vercel AI SDK response metadata
+
+Sequential execution for MVP (no job queue).
+
+## Evaluation Engine (`src/lib/evaluation/engine.ts`)
+
+4 default metrics (seeded at setup):
+1. **Task Completion** — Did the agent accomplish the caller's goal?
+2. **Instruction Following** — Did the agent adhere to its system prompt?
+3. **Conversation Naturalness** — Was the conversation flow natural?
+4. **Hallucination Detection** — Did the agent fabricate information?
+
+Each metric evaluated independently (parallel `Promise.all`). LLM judge gets: transcript + agent system prompt + scenario context + rubric → returns `{ score: 1-10, reasoning: string }`.
+
+Overall score = average across metrics. Pass/fail threshold: ≥ 6/10.
+
+Custom metrics: users create name + rubric, stored in `metrics` table.
+
+## Pages & Routes
+
+```
+(dashboard)/
+├── page.tsx                          # Dashboard: recent runs, quick stats
+├── agents/
+│   ├── page.tsx                      # List agents
+│   ├── new/page.tsx                  # Create agent
+│   └── [agentId]/page.tsx            # Agent detail + edit
+├── scenarios/
+│   ├── page.tsx                      # List scenarios
+│   ├── new/page.tsx                  # Create scenario
+│   └── [scenarioId]/page.tsx         # Scenario detail + edit
+├── runs/
+│   ├── page.tsx                      # All test runs
+│   ├── new/page.tsx                  # New run: select agent → pick scenarios → launch
+│   └── [runId]/
+│       ├── page.tsx                  # Run results: scores, pass/fail, conversation table
+│       └── [conversationId]/page.tsx # Transcript viewer + evaluation scores
+└── metrics/page.tsx                  # Manage evaluation metrics
+```
+
+## File Structure
+
+```
+voila/
+├── src/
+│   ├── app/                    # Next.js pages + API routes
+│   ├── components/
+│   │   ├── ui/                 # shadcn/ui components
+│   │   ├── agents/             # AgentCard, AgentForm
+│   │   ├── scenarios/          # ScenarioForm, ScenarioCard
+│   │   ├── runs/               # RunCard, RunProgress, ScenarioSelector
+│   │   ├── conversations/      # TranscriptViewer, ScorePanel
+│   │   └── layout/             # Sidebar, Header, NavLinks
+│   ├── db/
+│   │   ├── index.ts            # Drizzle client
+│   │   ├── schema/             # All table definitions
+│   │   ├── migrations/         # Generated migrations
+│   │   └── seed.ts             # Seed default metrics
+│   ├── lib/
+│   │   ├── simulation/
+│   │   │   ├── engine.ts       # Core simulation loop
+│   │   │   ├── caller-prompt.ts
+│   │   │   └── cost-tracker.ts
+│   │   ├── evaluation/
+│   │   │   ├── engine.ts       # Evaluation orchestration
+│   │   │   ├── judge-prompt.ts
+│   │   │   └── default-metrics.ts
+│   │   └── llm/
+│   │       ├── client.ts       # Vercel AI SDK setup
+│   │       └── models.ts       # Model registry + costs
+│   └── types/index.ts
+├── drizzle.config.ts
+├── package.json
+├── .env.local                  # OPENAI_API_KEY
+└── README.md
+```
+
+## Implementation Order
+
+1. **Project scaffolding** — create-next-app, install deps (Drizzle, shadcn/ui, AI SDK, Zod)
+2. **Database schema + migrations** — all tables, seed default metrics
+3. **Layout shell** — sidebar, navigation, page shells
+4. **Agent CRUD** — form, list, detail + API routes
+5. **Scenario CRUD** — form, list, detail + API routes
+6. **Metrics management** — list + inline edit
+7. **Simulation engine** — core loop, caller prompt, cost tracking
+8. **Evaluation engine** — judge prompt, scoring, aggregation
+9. **Test run flow** — create run page, execution API, progress polling
+10. **Results pages** — run overview, transcript viewer, score display
+11. **Dashboard** — summary stats, recent runs
+
+## MVP Scope Boundaries
+
+### IN scope
+- Agent CRUD (system prompt, model, temperature)
+- Scenario CRUD (persona, goal, success criteria, max turns)
+- Text-level multi-turn simulation (LLM-to-LLM)
+- 4 default evaluation metrics + custom metric creation
+- Test run execution (sequential)
+- Results dashboard with transcript viewer and scores
+- Token usage and cost tracking
+- OpenAI via Vercel AI SDK
+- Single-user, SQLite, no auth
+
+### OUT of scope (post-MVP)
+- Auth and multi-tenancy
+- Real voice/phone call simulation (Twilio, Vapi, Retell)
+- Parallel test execution (job queue)
+- Tool call simulation (function calling)
+- Audio/TTS/STT evaluation
+- CI/CD integration
+- Run comparison / A/B testing
+- Scenario auto-generation from agent description
+- Production monitoring of live calls
+- Red teaming / adversarial testing
+- Export (CSV/JSON), webhooks, scheduled runs
+
+## Execution Plan
+
+### Step 1: Create PRD
+Write a Product Requirements Document to `/Users/oguzhans/Documents/Projects/voila/docs/PRD.md` covering:
+- Product vision and problem statement
+- Target users and personas
+- User stories with acceptance criteria
+- Core features (MVP scope)
+- Information architecture and page flows
+- Data model summary
+- Out of scope / future features
+- Success metrics
+
+### Step 2: Implement the MVP
+Follow the 11-step implementation order listed above, using the PRD as the source of truth.
+
+## Verification
+- Create a test agent with a simple system prompt
+- Create 2-3 scenarios with different personas/goals
+- Run a test → verify conversations are simulated correctly
+- Check evaluation scores have reasoning and are sensible
+- Confirm dashboard shows aggregate results

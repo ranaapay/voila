@@ -60,6 +60,7 @@ export async function GET(
         agentToken: s.agentToken,
         conversationId: s.conversationId,
         errorMessage: s.errorMessage,
+        liveTranscript: s.liveTranscript || [],
       })),
     });
   }

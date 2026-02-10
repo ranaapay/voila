@@ -27,7 +27,7 @@ class Config:
 
     # Fields with defaults must come last
     groq_model: str = "llama-3.1-8b-instant"
-    fal_tts_model: str = "fal-ai/kokoro/american-english"  # Faster than F5-TTS
+    fal_tts_model: str = "freya-mypsdi253hbk/freya-tts/stream"  # Freya TTS streaming (hackathon required)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -41,7 +41,7 @@ class Config:
             groq_api_key=os.environ["GROQ_API_KEY"],
             fal_api_key=os.environ["FAL_AI_API_KEY"],
             groq_model=os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
-            fal_tts_model=os.environ.get("FAL_TTS_MODEL", "fal-ai/kokoro/american-english"),
+            fal_tts_model=os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
         )
 
     def validate(self) -> None:

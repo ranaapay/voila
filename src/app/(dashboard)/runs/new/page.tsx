@@ -41,16 +41,11 @@ export default async function NewRunPage() {
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="livekitAgentName">Your LiveKit Agent Name</Label>
-              <Input
-                id="livekitAgentName"
-                name="livekitAgentName"
-                placeholder="e.g., my-voice-agent"
-                required
-              />
-              <p className="text-xs text-muted-foreground">
-                The name of your LiveKit Cloud agent. Make sure your agent is running before starting the test.
+            <div className="rounded-md border border-blue-500/50 bg-blue-500/10 p-3 text-sm text-blue-600 dark:text-blue-400">
+              <p className="font-medium">Local Voice Testing</p>
+              <p className="text-xs mt-1 opacity-80">
+                Both support and caller agents run locally using Freya TTS streaming.
+                No LiveKit Cloud agent dispatch required.
               </p>
             </div>
 

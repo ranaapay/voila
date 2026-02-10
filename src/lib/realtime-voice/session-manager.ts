@@ -14,7 +14,7 @@ import {
 } from "@/lib/livekit/room-manager";
 import { stopEgress } from "@/lib/livekit/egress-client";
 import type { LiveKitSessionStatus } from "@/lib/livekit/types";
-import { spawnCallerAgent, killCallerAgent } from "./caller-agent-spawner";
+import { spawnCallerAgent, killCallerAgent, spawnSupportAgent, killSupportAgent } from "./caller-agent-spawner";
 
 export interface CreateSessionParams {
   testRunId: string;
@@ -42,6 +42,10 @@ export interface SessionStatus {
 
 /**
  * Create a new LiveKit voice session
+ *
+ * This spawns BOTH agents locally (no LiveKit Cloud dispatch):
+ * 1. Support Agent - acts as customer support (uses agent's system prompt)
+ * 2. Caller Agent - simulates a caller (uses scenario persona)
  */
 export async function createSession(
   params: CreateSessionParams
@@ -49,26 +53,27 @@ export async function createSession(
   const sessionId = crypto.randomUUID();
   const roomName = generateRoomName(sessionId);
 
+  console.log(`[SessionManager] Creating session ${sessionId} for scenario ${params.scenarioId}`);
+  console.log(`[SessionManager] Room name: ${roomName}`);
+
   // Create the LiveKit room
-  const { roomSid } = await createRoom(roomName);
+  let roomSid: string;
+  try {
+    const roomResult = await createRoom(roomName);
+    roomSid = roomResult.roomSid;
+    console.log(`[SessionManager] Room created with SID: ${roomSid}`);
+  } catch (error) {
+    console.error(`[SessionManager] Failed to create room:`, error);
+    throw error;
+  }
 
-  // Query test run to get LiveKit agent name
-  const testRun = await db.query.testRuns.findFirst({
-    where: eq(testRuns.id, params.testRunId),
-  });
+  // Generate agent connection credentials (for responder agent)
+  const { token: agentToken, url } = await generateAgentCredentials(roomName, params.agentId);
 
-  // Dispatch the LiveKit Cloud agent to the room (if configured)
-  const dispatchResult = await dispatchAgentToRoom(roomName, testRun?.livekitAgentName, {
-    sessionId,
-    testRunId: params.testRunId,
-    scenarioId: params.scenarioId,
-    agentId: params.agentId,
-  });
+  // Generate caller token for the caller agent
+  const callerToken = await generateCallerToken(roomName, sessionId);
 
-  // Generate agent connection credentials
-  const { token, url } = await generateAgentCredentials(roomName, params.agentId);
-
-  // Insert session record
+  // Insert session record (no dispatch - both agents run locally)
   const [session] = await db
     .insert(livekitSessions)
     .values({
@@ -80,48 +85,85 @@ export async function createSession(
       roomSid,
       status: "pending",
       agentConnectionUrl: url,
-      agentToken: token,
-      dispatchedAgentName: dispatchResult.agentName,
-      dispatchId: dispatchResult.dispatchId,
-      dispatchError: dispatchResult.error,
+      agentToken: agentToken,
+      dispatchedAgentName: "local-support-agent",
+      dispatchId: null,
+      dispatchError: null,
       liveTranscript: [],
       turnCount: 0,
     })
     .returning();
 
-  // Generate caller token for the Python agent
-  const callerToken = await generateCallerToken(roomName, sessionId);
+  // Spawn RESPONDER agent first (call center representative / agent under test)
+  console.log(`[SessionManager] Spawning responder agent for session ${sessionId}`);
+  const responderSpawnResult = await spawnSupportAgent({
+    sessionId,
+    roomName,
+    agentToken,
+  });
 
-  // Spawn caller agent
+  if (!responderSpawnResult.spawned) {
+    console.error(`[SessionManager] Failed to spawn responder agent: ${responderSpawnResult.error}`);
+    await db
+      .update(livekitSessions)
+      .set({
+        status: "failed",
+        errorMessage: `Responder agent failed to spawn: ${responderSpawnResult.error}`,
+      })
+      .where(eq(livekitSessions.id, sessionId));
+
+    return {
+      sessionId: session.id,
+      roomName,
+      agentConnectionUrl: url,
+      agentToken: agentToken,
+      dispatch: {
+        dispatched: false,
+        agentName: null,
+        dispatchId: null,
+        error: responderSpawnResult.error,
+      },
+    };
+  }
+
+  console.log(`[SessionManager] Responder agent spawned: ${responderSpawnResult.processId}`);
+
+  // Small delay to let responder agent connect first
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  // Spawn CALLER agent (Voila test caller - scenario-based)
   console.log(`[SessionManager] Spawning caller agent for session ${sessionId}`);
-  const spawnResult = await spawnCallerAgent({
+  const callerSpawnResult = await spawnCallerAgent({
     sessionId,
     roomName,
     callerToken,
   });
 
-  if (!spawnResult.spawned) {
-    console.error(`[SessionManager] Failed to spawn caller: ${spawnResult.error}`);
+  if (!callerSpawnResult.spawned) {
+    console.error(`[SessionManager] Failed to spawn caller: ${callerSpawnResult.error}`);
 
-    // Update session with error
+    // Kill the responder agent since caller failed
+    await killSupportAgent(sessionId);
+
     await db
       .update(livekitSessions)
       .set({
         callerAgentSpawned: false,
-        callerAgentError: spawnResult.error,
+        callerAgentError: callerSpawnResult.error,
         status: "failed",
-        errorMessage: `Caller agent failed to spawn: ${spawnResult.error}`,
+        errorMessage: `Caller agent failed to spawn: ${callerSpawnResult.error}`,
       })
       .where(eq(livekitSessions.id, sessionId));
   } else {
-    console.log(`[SessionManager] Caller agent spawned: ${spawnResult.processId}`);
+    console.log(`[SessionManager] Caller agent spawned: ${callerSpawnResult.processId}`);
 
-    // Update session with process ID
+    // Update session - both agents spawned successfully
     await db
       .update(livekitSessions)
       .set({
-        callerAgentProcessId: spawnResult.processId,
+        callerAgentProcessId: callerSpawnResult.processId,
         callerAgentSpawned: true,
+        status: "connecting",
       })
       .where(eq(livekitSessions.id, sessionId));
   }
@@ -130,8 +172,13 @@ export async function createSession(
     sessionId: session.id,
     roomName,
     agentConnectionUrl: url,
-    agentToken: token,
-    dispatch: dispatchResult,
+    agentToken: agentToken,
+    dispatch: {
+      dispatched: true,
+      agentName: "local-agents",
+      dispatchId: `local-${sessionId}`,
+      error: null,
+    },
   };
 }
 
