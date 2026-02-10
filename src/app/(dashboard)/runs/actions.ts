@@ -1,0 +1,159 @@
+"use server";
+
+import { db } from "@/db";
+import {
+  testRuns,
+  testRunScenarios,
+  agents,
+} from "@/db/schema";
+import { eq, desc, and, lt, ne } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+
+export async function getTestRuns() {
+  const runs = await db
+    .select({
+      id: testRuns.id,
+      name: testRuns.name,
+      status: testRuns.status,
+      agentId: testRuns.agentId,
+      agentName: agents.name,
+      totalConversations: testRuns.totalConversations,
+      completedConversations: testRuns.completedConversations,
+      aggregateScore: testRuns.aggregateScore,
+      totalTokensUsed: testRuns.totalTokensUsed,
+      totalCostCents: testRuns.totalCostCents,
+      createdAt: testRuns.createdAt,
+    })
+    .from(testRuns)
+    .leftJoin(agents, eq(testRuns.agentId, agents.id))
+    .orderBy(desc(testRuns.createdAt));
+
+  return runs;
+}
+
+export async function getTestRun(id: string) {
+  return db.query.testRuns.findFirst({
+    where: eq(testRuns.id, id),
+    with: {
+      agent: true,
+      testRunScenarios: {
+        with: {
+          scenario: true,
+        },
+      },
+      conversations: {
+        with: {
+          scenario: true,
+          evaluations: {
+            with: {
+              scores: true,
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+export async function getTestRunProgress(id: string) {
+  const run = await db.query.testRuns.findFirst({
+    where: eq(testRuns.id, id),
+    columns: {
+      status: true,
+      completedConversations: true,
+      totalConversations: true,
+      aggregateScore: true,
+    },
+  });
+  return run;
+}
+
+export async function createTestRun(formData: FormData) {
+  const name = formData.get("name") as string;
+  const agentId = formData.get("agentId") as string;
+  const scenarioIds = formData.getAll("scenarioIds") as string[];
+  const livekitAgentName = formData.get("livekitAgentName") as string;
+
+  if (!name || !agentId || scenarioIds.length === 0 || !livekitAgentName) {
+    throw new Error("Name, agent, LiveKit agent name, and at least one scenario are required");
+  }
+
+  const [run] = await db
+    .insert(testRuns)
+    .values({
+      name,
+      agentId,
+      mode: "voice",
+      livekitAgentName,
+      status: "pending",
+      totalConversations: scenarioIds.length,
+    })
+    .returning();
+
+  for (const scenarioId of scenarioIds) {
+    await db.insert(testRunScenarios).values({
+      testRunId: run.id,
+      scenarioId,
+    });
+  }
+
+  revalidatePath("/runs");
+  redirect(`/runs/${run.id}`);
+}
+
+const REGRESSION_THRESHOLD = 1.0;
+
+export async function getRunRegression(runId: string) {
+  const run = await db.query.testRuns.findFirst({
+    where: eq(testRuns.id, runId),
+    columns: {
+      id: true,
+      agentId: true,
+      aggregateScore: true,
+      createdAt: true,
+      status: true,
+    },
+  });
+
+  if (!run || run.status !== "completed" || run.aggregateScore === null) {
+    return null;
+  }
+
+  // Find the most recent prior completed run for the same agent
+  const [previousRun] = await db
+    .select({
+      id: testRuns.id,
+      name: testRuns.name,
+      aggregateScore: testRuns.aggregateScore,
+    })
+    .from(testRuns)
+    .where(
+      and(
+        eq(testRuns.agentId, run.agentId),
+        eq(testRuns.status, "completed"),
+        ne(testRuns.id, run.id),
+        lt(testRuns.createdAt, run.createdAt)
+      )
+    )
+    .orderBy(desc(testRuns.createdAt))
+    .limit(1);
+
+  if (!previousRun || previousRun.aggregateScore === null) {
+    return null;
+  }
+
+  const delta = run.aggregateScore - previousRun.aggregateScore;
+
+  if (delta < -REGRESSION_THRESHOLD) {
+    return {
+      previousRunId: previousRun.id,
+      previousRunName: previousRun.name,
+      previousScore: previousRun.aggregateScore,
+      currentScore: run.aggregateScore,
+      delta,
+    };
+  }
+
+  return null;
+}
