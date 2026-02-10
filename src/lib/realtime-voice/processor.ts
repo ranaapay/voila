@@ -1,0 +1,276 @@
+/**
+ * Post-conversation processor for LiveKit voice sessions.
+ *
+ * Handles:
+ * - Converting live transcript to conversation format
+ * - Creating conversation record
+ * - Running evaluation with content and voice metrics
+ * - Saving evaluation results
+ */
+
+import { db } from "@/db";
+import {
+  livekitSessions,
+  conversations,
+  evaluations,
+  evaluationScores,
+  metrics,
+  agents,
+  scenarios,
+} from "@/db/schema";
+import type { TranscriptTurn } from "@/db/schema/conversations";
+import type { LiveTranscriptTurn } from "@/db/schema/livekit-sessions";
+import { eq } from "drizzle-orm";
+import { evaluateConversation, type MetricInput } from "@/lib/evaluation/engine";
+
+export interface ProcessingResult {
+  conversationId: string;
+  evaluationId: string;
+  overallScore: number;
+  passFail: boolean;
+}
+
+/**
+ * Process a completed LiveKit session
+ * Creates conversation record, runs evaluation, and saves results
+ */
+export async function processCompletedSession(
+  sessionId: string
+): Promise<ProcessingResult> {
+  console.log(`[Processor] Processing session: ${sessionId}`);
+
+  // Fetch session with related data
+  const session = await db.query.livekitSessions.findFirst({
+    where: eq(livekitSessions.id, sessionId),
+  });
+
+  if (!session) {
+    throw new Error(`Session not found: ${sessionId}`);
+  }
+
+  if (session.status !== "ended") {
+    throw new Error(`Session is not ended (status: ${session.status})`);
+  }
+
+  // Get related agent and scenario
+  const agent = session.agentId
+    ? await db.query.agents.findFirst({
+        where: eq(agents.id, session.agentId),
+      })
+    : null;
+
+  const scenario = session.scenarioId
+    ? await db.query.scenarios.findFirst({
+        where: eq(scenarios.id, session.scenarioId),
+      })
+    : null;
+
+  // Convert live transcript to conversation format
+  const liveTranscript = (session.liveTranscript as LiveTranscriptTurn[]) || [];
+  const transcript: TranscriptTurn[] = liveTranscript.map((turn) => ({
+    role: turn.role,
+    content: turn.content,
+    timestamp: turn.timestamp,
+  }));
+
+  // Calculate duration if not already set
+  const durationMs =
+    session.durationMs ??
+    (session.startedAt && session.endedAt
+      ? new Date(session.endedAt).getTime() -
+        new Date(session.startedAt).getTime()
+      : null);
+
+  // Check if conversation already exists (idempotency)
+  if (session.conversationId) {
+    const existingConversation = await db.query.conversations.findFirst({
+      where: eq(conversations.id, session.conversationId),
+    });
+
+    if (existingConversation) {
+      console.log(
+        `[Processor] Conversation already exists: ${session.conversationId}`
+      );
+
+      // Check for existing evaluation
+      const existingEvaluation = await db.query.evaluations.findFirst({
+        where: eq(evaluations.conversationId, session.conversationId),
+      });
+
+      if (existingEvaluation) {
+        return {
+          conversationId: session.conversationId,
+          evaluationId: existingEvaluation.id,
+          overallScore: existingEvaluation.overallScore ?? 0,
+          passFail: existingEvaluation.passFail ?? false,
+        };
+      }
+    }
+  }
+
+  // Create conversation record
+  console.log(`[Processor] Creating conversation record`);
+  const [conversation] = await db
+    .insert(conversations)
+    .values({
+      testRunId: session.testRunId,
+      scenarioId: session.scenarioId,
+      agentId: session.agentId,
+      source: "livekit",
+      livekitSessionId: sessionId,
+      status: "completed",
+      turnCount: transcript.length,
+      stopReason: session.errorMessage ? "error" : "conversation_end",
+      transcript,
+      durationMs,
+      tokensUsed: 0,
+      costCents: 0,
+    })
+    .returning();
+
+  // Link conversation to session
+  await db
+    .update(livekitSessions)
+    .set({ conversationId: conversation.id })
+    .where(eq(livekitSessions.id, sessionId));
+
+  console.log(`[Processor] Created conversation: ${conversation.id}`);
+
+  // Get all metrics for evaluation
+  const allMetrics = await db.query.metrics.findMany();
+
+  // Convert to MetricInput format
+  const metricInputs: MetricInput[] = allMetrics.map((m) => ({
+    name: m.name,
+    rubric: m.rubric,
+    scoreRange: m.scoreRange,
+    category: m.category as "content" | "voice",
+  }));
+
+  // For LiveKit sessions, we only evaluate content metrics for now
+  // Voice metrics require audio features which would need recording download
+  const contentMetrics = metricInputs.filter((m) => m.category !== "voice");
+
+  console.log(
+    `[Processor] Running evaluation with ${contentMetrics.length} content metrics`
+  );
+
+  // Run evaluation
+  const evalResult = await evaluateConversation({
+    transcript,
+    agentSystemPrompt: agent?.systemPrompt || "",
+    scenario: scenario
+      ? {
+          personaDescription: scenario.personaDescription,
+          goal: scenario.goal,
+          successCriteria: scenario.successCriteria,
+        }
+      : undefined,
+    metrics: contentMetrics,
+    passThreshold: agent?.passThreshold ?? 6.0,
+  });
+
+  console.log(
+    `[Processor] Evaluation complete - Score: ${evalResult.overallScore}, Pass: ${evalResult.passFail}`
+  );
+
+  // Save evaluation record
+  const [evaluation] = await db
+    .insert(evaluations)
+    .values({
+      conversationId: conversation.id,
+      testRunId: session.testRunId,
+      status: "completed",
+      overallScore: evalResult.overallScore,
+      passFail: evalResult.passFail,
+      costCents: evalResult.totalCostCents,
+      tokensUsed: evalResult.totalTokensUsed,
+    })
+    .returning();
+
+  // Save individual metric scores
+  for (const score of evalResult.scores) {
+    await db.insert(evaluationScores).values({
+      evaluationId: evaluation.id,
+      metricName: score.metricName,
+      score: score.score,
+      reasoning: score.reasoning,
+      maxScore: score.maxScore,
+    });
+  }
+
+  console.log(`[Processor] Saved evaluation: ${evaluation.id}`);
+
+  // Update conversation status
+  await db
+    .update(conversations)
+    .set({
+      status: "completed",
+      tokensUsed: evalResult.totalTokensUsed,
+      costCents: evalResult.totalCostCents,
+    })
+    .where(eq(conversations.id, conversation.id));
+
+  return {
+    conversationId: conversation.id,
+    evaluationId: evaluation.id,
+    overallScore: evalResult.overallScore,
+    passFail: evalResult.passFail,
+  };
+}
+
+/**
+ * Process a failed session
+ * Creates a failed conversation record without evaluation
+ */
+export async function processFailedSession(
+  sessionId: string,
+  error: string
+): Promise<{ conversationId: string }> {
+  console.log(`[Processor] Processing failed session: ${sessionId}`);
+
+  const session = await db.query.livekitSessions.findFirst({
+    where: eq(livekitSessions.id, sessionId),
+  });
+
+  if (!session) {
+    throw new Error(`Session not found: ${sessionId}`);
+  }
+
+  // Convert live transcript (if any)
+  const liveTranscript = (session.liveTranscript as LiveTranscriptTurn[]) || [];
+  const transcript: TranscriptTurn[] = liveTranscript.map((turn) => ({
+    role: turn.role,
+    content: turn.content,
+    timestamp: turn.timestamp,
+  }));
+
+  // Create failed conversation record
+  const [conversation] = await db
+    .insert(conversations)
+    .values({
+      testRunId: session.testRunId,
+      scenarioId: session.scenarioId,
+      agentId: session.agentId,
+      source: "livekit",
+      livekitSessionId: sessionId,
+      status: "failed",
+      turnCount: transcript.length,
+      stopReason: `error: ${error}`,
+      transcript,
+      durationMs: session.durationMs,
+      tokensUsed: 0,
+      costCents: 0,
+    })
+    .returning();
+
+  // Link conversation to session
+  await db
+    .update(livekitSessions)
+    .set({ conversationId: conversation.id })
+    .where(eq(livekitSessions.id, sessionId));
+
+  console.log(`[Processor] Created failed conversation: ${conversation.id}`);
+
+  return { conversationId: conversation.id };
+}

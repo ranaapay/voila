@@ -1,0 +1,330 @@
+import { db } from "@/db";
+import { livekitSessions } from "@/db/schema/livekit-sessions";
+import { testRuns } from "@/db/schema";
+import type { LiveTranscriptTurn } from "@/db/schema/livekit-sessions";
+import { eq, inArray } from "drizzle-orm";
+import {
+  createRoom,
+  deleteRoom,
+  generateAgentCredentials,
+  generateCallerToken,
+  generateRoomName,
+  dispatchAgentToRoom,
+  type DispatchResult,
+} from "@/lib/livekit/room-manager";
+import { stopEgress } from "@/lib/livekit/egress-client";
+import type { LiveKitSessionStatus } from "@/lib/livekit/types";
+import { spawnCallerAgent, killCallerAgent } from "./caller-agent-spawner";
+
+export interface CreateSessionParams {
+  testRunId: string;
+  scenarioId: string;
+  agentId: string;
+}
+
+export interface CreateSessionResult {
+  sessionId: string;
+  roomName: string;
+  agentConnectionUrl: string;
+  agentToken: string;
+  dispatch: DispatchResult;
+}
+
+export interface SessionStatus {
+  sessionId: string;
+  status: LiveKitSessionStatus;
+  turnCount: number;
+  durationMs: number | null;
+  liveTranscript: LiveTranscriptTurn[];
+  conversationId: string | null;
+  errorMessage: string | null;
+}
+
+/**
+ * Create a new LiveKit voice session
+ */
+export async function createSession(
+  params: CreateSessionParams
+): Promise<CreateSessionResult> {
+  const sessionId = crypto.randomUUID();
+  const roomName = generateRoomName(sessionId);
+
+  // Create the LiveKit room
+  const { roomSid } = await createRoom(roomName);
+
+  // Query test run to get LiveKit agent name
+  const testRun = await db.query.testRuns.findFirst({
+    where: eq(testRuns.id, params.testRunId),
+  });
+
+  // Dispatch the LiveKit Cloud agent to the room (if configured)
+  const dispatchResult = await dispatchAgentToRoom(roomName, testRun?.livekitAgentName, {
+    sessionId,
+    testRunId: params.testRunId,
+    scenarioId: params.scenarioId,
+    agentId: params.agentId,
+  });
+
+  // Generate agent connection credentials
+  const { token, url } = await generateAgentCredentials(roomName, params.agentId);
+
+  // Insert session record
+  const [session] = await db
+    .insert(livekitSessions)
+    .values({
+      id: sessionId,
+      testRunId: params.testRunId,
+      scenarioId: params.scenarioId,
+      agentId: params.agentId,
+      roomName,
+      roomSid,
+      status: "pending",
+      agentConnectionUrl: url,
+      agentToken: token,
+      dispatchedAgentName: dispatchResult.agentName,
+      dispatchId: dispatchResult.dispatchId,
+      dispatchError: dispatchResult.error,
+      liveTranscript: [],
+      turnCount: 0,
+    })
+    .returning();
+
+  // Generate caller token for the Python agent
+  const callerToken = await generateCallerToken(roomName, sessionId);
+
+  // Spawn caller agent
+  console.log(`[SessionManager] Spawning caller agent for session ${sessionId}`);
+  const spawnResult = await spawnCallerAgent({
+    sessionId,
+    roomName,
+    callerToken,
+  });
+
+  if (!spawnResult.spawned) {
+    console.error(`[SessionManager] Failed to spawn caller: ${spawnResult.error}`);
+
+    // Update session with error
+    await db
+      .update(livekitSessions)
+      .set({
+        callerAgentSpawned: false,
+        callerAgentError: spawnResult.error,
+        status: "failed",
+        errorMessage: `Caller agent failed to spawn: ${spawnResult.error}`,
+      })
+      .where(eq(livekitSessions.id, sessionId));
+  } else {
+    console.log(`[SessionManager] Caller agent spawned: ${spawnResult.processId}`);
+
+    // Update session with process ID
+    await db
+      .update(livekitSessions)
+      .set({
+        callerAgentProcessId: spawnResult.processId,
+        callerAgentSpawned: true,
+      })
+      .where(eq(livekitSessions.id, sessionId));
+  }
+
+  return {
+    sessionId: session.id,
+    roomName,
+    agentConnectionUrl: url,
+    agentToken: token,
+    dispatch: dispatchResult,
+  };
+}
+
+/**
+ * Get a session by ID
+ */
+export async function getSession(sessionId: string) {
+  return db.query.livekitSessions.findFirst({
+    where: eq(livekitSessions.id, sessionId),
+  });
+}
+
+/**
+ * Get session status for polling
+ */
+export async function getSessionStatus(
+  sessionId: string
+): Promise<SessionStatus | null> {
+  const session = await getSession(sessionId);
+  if (!session) return null;
+
+  return {
+    sessionId: session.id,
+    status: session.status as LiveKitSessionStatus,
+    turnCount: session.turnCount,
+    durationMs: session.durationMs,
+    liveTranscript: (session.liveTranscript as LiveTranscriptTurn[]) || [],
+    conversationId: session.conversationId,
+    errorMessage: session.errorMessage,
+  };
+}
+
+/**
+ * Update session status with appropriate timestamps
+ */
+export async function updateSessionStatus(
+  sessionId: string,
+  status: LiveKitSessionStatus,
+  error?: string
+): Promise<void> {
+  const updates: Record<string, unknown> = { status };
+
+  if (status === "active") {
+    updates.startedAt = new Date();
+  }
+
+  if (status === "ended" || status === "failed") {
+    const session = await getSession(sessionId);
+    updates.endedAt = new Date();
+
+    // Calculate duration if we have a start time
+    if (session?.startedAt) {
+      updates.durationMs =
+        new Date().getTime() - new Date(session.startedAt).getTime();
+    }
+  }
+
+  if (error) {
+    updates.errorMessage = error;
+  }
+
+  await db
+    .update(livekitSessions)
+    .set(updates)
+    .where(eq(livekitSessions.id, sessionId));
+}
+
+/**
+ * Set the caller agent process ID
+ */
+export async function setCallerAgentProcessId(
+  sessionId: string,
+  processId: string
+): Promise<void> {
+  await db
+    .update(livekitSessions)
+    .set({ callerAgentProcessId: processId })
+    .where(eq(livekitSessions.id, sessionId));
+}
+
+/**
+ * Append a turn to the live transcript
+ */
+export async function appendTranscriptTurn(
+  sessionId: string,
+  turn: { role: "caller" | "agent"; content: string }
+): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session) {
+    throw new Error(`Session not found: ${sessionId}`);
+  }
+
+  const existingTranscript =
+    (session.liveTranscript as LiveTranscriptTurn[]) || [];
+  const newTurn: LiveTranscriptTurn = {
+    ...turn,
+    timestamp: new Date().toISOString(),
+  };
+
+  const transcript = [...existingTranscript, newTurn];
+
+  await db
+    .update(livekitSessions)
+    .set({
+      liveTranscript: transcript,
+      turnCount: transcript.length,
+    })
+    .where(eq(livekitSessions.id, sessionId));
+}
+
+/**
+ * Link a conversation to the session (after evaluation)
+ */
+export async function linkConversation(
+  sessionId: string,
+  conversationId: string
+): Promise<void> {
+  await db
+    .update(livekitSessions)
+    .set({ conversationId })
+    .where(eq(livekitSessions.id, sessionId));
+}
+
+/**
+ * Cleanup a session (stop egresses and delete LiveKit room)
+ */
+export async function cleanupSession(sessionId: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session?.roomName) return;
+
+  // Kill caller agent process first
+  if (session.callerAgentProcessId) {
+    console.log(`[Session] Killing caller agent: ${session.callerAgentProcessId}`);
+    try {
+      await killCallerAgent(sessionId);
+    } catch (error) {
+      console.warn(`[Session] Failed to kill caller agent:`, error);
+    }
+  }
+
+  // Stop any active egresses
+  const egressIds = (session.egressIds as string[]) || [];
+  for (const egressId of egressIds) {
+    try {
+      await stopEgress(egressId);
+      console.log(`[Session] Stopped egress: ${egressId}`);
+    } catch (error) {
+      // Egress may have already stopped
+      console.warn(`[Session] Failed to stop egress ${egressId}:`, error);
+    }
+  }
+
+  // Clear egress IDs
+  if (egressIds.length > 0) {
+    await db
+      .update(livekitSessions)
+      .set({ egressIds: [] })
+      .where(eq(livekitSessions.id, sessionId));
+  }
+
+  try {
+    await deleteRoom(session.roomName);
+  } catch (error) {
+    console.error(`Failed to delete room ${session.roomName}:`, error);
+  }
+}
+
+/**
+ * Get all active sessions (for monitoring/cleanup)
+ */
+export async function getActiveSessions() {
+  return db.query.livekitSessions.findMany({
+    where: inArray(livekitSessions.status, ["pending", "connecting", "active"]),
+  });
+}
+
+/**
+ * Get sessions for a test run
+ */
+export async function getSessionsForTestRun(testRunId: string) {
+  return db.query.livekitSessions.findMany({
+    where: eq(livekitSessions.testRunId, testRunId),
+  });
+}
+
+/**
+ * Generate caller token for the Python agent
+ */
+export async function getCallerToken(sessionId: string): Promise<string> {
+  const session = await getSession(sessionId);
+  if (!session) {
+    throw new Error(`Session not found: ${sessionId}`);
+  }
+
+  return generateCallerToken(session.roomName, sessionId);
+}
