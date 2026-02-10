@@ -1,0 +1,1 @@
+{"projectName":"voila","version":"1.0.0","models":{"main":{"id":"claude-opus-4-5-20251101","provider":"anthropic"},"research":{"id":"claude-opus-4-5-20251101","provider":"anthropic"},"fallback":{"id":"claude-sonnet-4-20250514","provider":"anthropic"}},"global":{"defaultSubtasks":3,"defaultPriority":"medium","generateFilePaths":true}}
