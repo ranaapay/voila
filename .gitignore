@@ -59,3 +59,5 @@ debug_audio/
 # Test files
 agents/**/test_*.py
 agents/**/SPRINT_*.md
+
+.agents

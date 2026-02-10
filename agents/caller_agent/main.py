@@ -179,7 +179,7 @@ class CallerAgent:
             last_msg = self.conversation_history[-1]["content"]
             messages.append({
                 "role": "user",
-                "content": f"Remember: The agent just said: \"{last_msg}\". Your response MUST directly address this. What do you say next as the caller?"
+                "content": f"Hatırla: Temsilci az önce şunu söyledi: \"{last_msg}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla."
             })
 
         # Generate response
@@ -310,7 +310,8 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
             print(f"  - Track: {pub.kind} (subscribed: {pub.subscribed})")
 
     # Set up audio source for publishing our speech
-    audio_source = rtc.AudioSource(sample_rate=24000, num_channels=1)
+    # Use 48kHz to match LiveKit's default and avoid resampling issues
+    audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
     track = rtc.LocalAudioTrack.create_audio_track("caller-audio", audio_source)
     options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await room.local_participant.publish_track(track, options)
@@ -459,7 +460,7 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
 
 async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
     """
-    Transcribe audio frames using Deepgram.
+    Transcribe audio frames using Freya STT (fal.ai).
 
     Args:
         frames: List of audio frames to transcribe
@@ -478,7 +479,7 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
         # Get sample rate from first frame
         sample_rate = frames[0].sample_rate
 
-        # Convert to WAV format for Deepgram
+        # Convert to WAV format
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
             wav_file.setnchannels(1)
@@ -488,35 +489,27 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
 
         wav_data = wav_buffer.getvalue()
 
-        # Send to Deepgram
+        # Send to Freya STT
         import httpx
 
         async with httpx.AsyncClient() as client:
             response = await client.post(
-                "https://api.deepgram.com/v1/listen",
+                "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
                 headers={
-                    "Authorization": f"Token {config.deepgram_api_key}",
-                    "Content-Type": "audio/wav",
+                    "Authorization": f"Key {config.fal_api_key}",
                 },
-                params={
-                    "model": "nova-2",
-                    "language": "en",
-                    "smart_format": "true",
+                files={"file": ("audio.wav", wav_data, "audio/wav")},
+                data={
+                    "model": "whisper-trt",
+                    "language": "tr",
+                    "response_format": "json",
                 },
-                content=wav_data,
                 timeout=30.0,
             )
             response.raise_for_status()
             result = response.json()
 
-        # Extract transcript
-        transcript = (
-            result.get("results", {})
-            .get("channels", [{}])[0]
-            .get("alternatives", [{}])[0]
-            .get("transcript", "")
-        )
-
+        transcript = result.get("text", "")
         return transcript.strip()
 
     except Exception as e:
@@ -524,30 +517,36 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
         return ""
 
 
-async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, target_rate: int = 24000) -> int:
+async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, target_rate: int = 48000) -> int:
     """
-    Process WAV audio data and publish to LiveKit.
+    Process audio data (WAV or raw PCM) and publish to LiveKit.
 
     Args:
-        wav_data: WAV audio bytes
+        wav_data: Audio bytes (WAV format or raw 24kHz mono int16 PCM)
         audio_source: LiveKit audio source
-        target_rate: Target sample rate
+        target_rate: Target sample rate (48kHz to match LiveKit default)
 
     Returns:
         Number of samples published
     """
-    # Decode WAV bytes
-    with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
-        sample_rate = wav_file.getframerate()
-        num_channels = wav_file.getnchannels()
-        pcm_data = wav_file.readframes(wav_file.getnframes())
+    # Detect format: WAV (RIFF header) vs raw PCM
+    if wav_data[:4] == b"RIFF":
+        # Decode WAV bytes
+        with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
+            sample_rate = wav_file.getframerate()
+            num_channels = wav_file.getnchannels()
+            pcm_data = wav_file.readframes(wav_file.getnframes())
 
-    # Convert to int16 numpy array
-    samples = np.frombuffer(pcm_data, dtype=np.int16)
+        # Convert to int16 numpy array
+        samples = np.frombuffer(pcm_data, dtype=np.int16)
 
-    # If stereo, convert to mono by averaging channels
-    if num_channels == 2:
-        samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+        # If stereo, convert to mono by averaging channels
+        if num_channels == 2:
+            samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+    else:
+        # Raw PCM: assume 24kHz mono int16 (Freya TTS native format)
+        samples = np.frombuffer(wav_data, dtype=np.int16)
+        sample_rate = 24000
 
     # Resample if needed (audio_source expects 24kHz)
     if sample_rate != target_rate:
@@ -559,8 +558,8 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, targ
             np.int16
         )
 
-    # Push audio in chunks (20ms frames = 480 samples at 24kHz)
-    frame_size = 480
+    # Push audio in chunks (20ms frames = 960 samples at 48kHz, 480 at 24kHz)
+    frame_size = int(target_rate * 0.02)  # 20ms worth of samples
     for i in range(0, len(samples), frame_size):
         chunk = samples[i : i + frame_size]
         if len(chunk) < frame_size:
@@ -610,22 +609,10 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
                     samples = await process_wav_chunk(audio_chunk, audio_source)
                     total_samples += samples
                 except Exception as e:
+                    print(f"[CallerAgent] TTS/publish error: {e}")
                     # May fail if chunk is raw PCM without WAV header
-                    # In that case, publish raw samples
-                    samples = np.frombuffer(audio_chunk, dtype=np.int16)
-                    frame_size = 480
-                    for i in range(0, len(samples), frame_size):
-                        chunk = samples[i : i + frame_size]
-                        if len(chunk) < frame_size:
-                            chunk = np.pad(chunk, (0, frame_size - len(chunk)))
-                        frame = rtc.AudioFrame(
-                            data=chunk.tobytes(),
-                            sample_rate=24000,
-                            num_channels=1,
-                            samples_per_channel=frame_size,
-                        )
-                        await audio_source.capture_frame(frame)
-                    total_samples += len(samples)
+                    # Skip this chunk and continue
+                    pass
 
         agent.latency_tracker.mark("tts_complete")
         agent.latency_tracker.mark("audio_publish_complete")
