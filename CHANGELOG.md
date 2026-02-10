@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-02-11 — Turkish Agents & Voice Infrastructure
+
+**PR:** #1 (feature/turkish-agents-merge)
+
+### New Features
+
+- **Support Agent (Responder Agent)** — New Python agent (`agents/support_agent/`) that acts as a call center representative. Uses Deepgram STT, Groq LLM for responses, and Freya TTS for speech synthesis. Handles incoming calls, takes orders, and provides support.
+- **Cloudinary Integration** — New `src/lib/cloudinary/client.ts` for uploading voice recordings to Cloudinary. Supports audio upload with folder organization and public ID management.
+- **Enhanced Freya TTS** — Expanded fal.ai TTS support with multiple models:
+  - `freya-tts/stream` — Low-latency streaming (default)
+  - `freya-tts/generate` — Non-streaming generation
+  - `fal-ai/f5-tts` — Zero-shot voice cloning
+  - `fal-ai/kokoro/american-english` — Fast, low-latency
+  - `fal-ai/orpheus-tts` — Emotional expressiveness
+- **Caller Agent Improvements** — Enhanced `agents/caller_agent/` with Cloudinary upload support, improved conversation management, and better TTS integration.
+- **Session Management Enhancements** — Improved `caller-agent-spawner.ts` and `session-manager.ts` with better LiveKit room management and agent coordination.
+- **Taskmaster Configuration** — Added `.taskmaster/` directory with project configuration, PRD docs, and task tracking.
+
+### New Files
+
+| File | Purpose |
+|---|---|
+| `agents/support_agent/main.py` | Responder agent for call center scenarios |
+| `agents/support_agent/requirements.txt` | Python dependencies for support agent |
+| `agents/caller_agent/cloudinary_upload.py` | Cloudinary upload utility for caller agent |
+| `src/lib/cloudinary/client.ts` | TypeScript Cloudinary client |
+| `.taskmaster/config.json` | Taskmaster project configuration |
+| `.taskmaster/docs/prd.txt` | Product requirements document |
+| `.taskmaster/tasks/tasks.json` | Task tracking data |
+
+### Modified Files
+
+- `agents/caller_agent/main.py` — Extended with Cloudinary integration and improved voice handling
+- `agents/caller_agent/tts_falai.py` — Added support for multiple fal.ai TTS models
+- `agents/voila_agent/main.py` — Minor improvements
+- `src/lib/realtime-voice/caller-agent-spawner.ts` — Enhanced agent spawning logic
+- `src/lib/realtime-voice/session-manager.ts` — Improved session lifecycle management
+- `src/lib/livekit/room-manager.ts` — Added room management utilities
+- `src/components/runs/mode-selector.tsx` — UI updates for mode selection
+- `src/app/(dashboard)/runs/new/page.tsx` — Form updates
+- `src/app/api/realtime/sessions/[sessionId]/start/route.ts` — Session start improvements
+
+### Env Changes
+
+New optional variables:
+
+```
+CLOUDINARY_CLOUD_NAME=    # Cloudinary cloud name
+CLOUDINARY_API_KEY=       # Cloudinary API key
+CLOUDINARY_API_SECRET=    # Cloudinary API secret
+```
+
+---
+
 ## 2026-02-08 — AI Scenario Generation (Phase 3, Feature #10)
 
 **Since:** `e025e83` (lint fixes)
