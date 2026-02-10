@@ -1,0 +1,92 @@
+"""Manage conversation state and report turns to Voila."""
+
+import httpx
+from dataclasses import dataclass, field
+from typing import List, Literal
+
+
+@dataclass
+class Turn:
+    """A single turn in the conversation."""
+
+    role: Literal["caller", "agent"]
+    content: str
+
+
+@dataclass
+class ConversationManager:
+    """Tracks conversation state and reports to Voila API."""
+
+    session_id: str
+    max_turns: int
+    api_url: str
+    turns: List[Turn] = field(default_factory=list)
+    ended: bool = False
+    end_reason: str = ""
+
+    @property
+    def turn_count(self) -> int:
+        """Get the current turn count."""
+        return len(self.turns)
+
+    @property
+    def should_end(self) -> bool:
+        """Check if conversation should end based on turn count."""
+        return self.turn_count >= self.max_turns
+
+    async def report_turn(self, role: Literal["caller", "agent"], content: str) -> dict:
+        """
+        Report a conversation turn to Voila API.
+
+        Args:
+            role: Who spoke ("caller" or "agent")
+            content: What was said
+
+        Returns:
+            API response with status and optional end information
+        """
+        # Check for end marker in content
+        is_end_marker = "[CONVERSATION_END]" in content
+
+        # Clean the content (remove end marker for storage)
+        clean_content = content.replace("[CONVERSATION_END]", "").strip()
+
+        # Store locally
+        self.turns.append(Turn(role=role, content=clean_content))
+
+        # Report to API
+        url = f"{self.api_url}/api/realtime/agent/transcript"
+
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                url,
+                json={
+                    "sessionId": self.session_id,
+                    "role": role,
+                    "content": clean_content,
+                    "isEndMarker": is_end_marker,
+                },
+                timeout=30.0,
+            )
+
+            # If session already ended, gracefully ignore
+            if response.status_code == 400:
+                error_data = response.json()
+                if "already ended" in error_data.get("error", "").lower():
+                    self.ended = True
+                    self.end_reason = "session_already_ended"
+                    return {"status": "ended", "endReason": "session_already_ended"}
+
+            response.raise_for_status()
+            result = response.json()
+
+        # Check if conversation ended
+        if result.get("status") == "ended":
+            self.ended = True
+            self.end_reason = result.get("endReason", "unknown")
+
+        return result
+
+    def check_end_marker(self, content: str) -> bool:
+        """Check if content contains the end marker."""
+        return "[CONVERSATION_END]" in content
