@@ -28,7 +28,7 @@ from typing import Optional
 import numpy as np
 from dotenv import load_dotenv
 from livekit import rtc
-from livekit.agents import JobContext, WorkerOptions, cli
+from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
 from livekit.plugins import silero
 from livekit.agents.vad import VADEventType
 import httpx
@@ -530,9 +530,13 @@ async def entrypoint(ctx: JobContext):
     """
     LiveKit Agents SDK entrypoint — called when dispatched to a room.
 
-    This is the worker mode entry point. The room is already connected.
+    The room is NOT connected yet — we must call ctx.connect() first.
     """
     print(f"[ResponderAgent] Worker entrypoint called for room: {ctx.room.name}")
+
+    # Connect to the room (required before accessing local_participant)
+    await ctx.connect(auto_subscribe=AutoSubscribe.SUBSCRIBE_ALL)
+    print(f"[ResponderAgent] Connected to room: {ctx.room.name}")
 
     # Extract session_id from room name (format: voila-test-{session_id})
     session_id = ctx.room.name.replace("voila-test-", "")
@@ -550,7 +554,7 @@ async def entrypoint(ctx: JobContext):
         print(f"[ResponderAgent] Failed to fetch config: {e}, using default prompt")
         system_prompt = DEFAULT_SYSTEM_PROMPT
 
-    # Run conversation in the pre-connected room
+    # Run conversation in the connected room
     # In worker mode, both agents are dispatched simultaneously, so skip READY signal
     await run_responder_agent_in_room(
         session_id,

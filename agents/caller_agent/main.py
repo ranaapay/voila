@@ -736,9 +736,13 @@ async def entrypoint(ctx: JobContext):
     """
     LiveKit Agents SDK entrypoint — called when dispatched to a room.
 
-    This is the worker mode entry point. The room is already connected.
+    The room is NOT connected yet — we must call ctx.connect() first.
     """
     print(f"[CallerAgent] Worker entrypoint called for room: {ctx.room.name}")
+
+    # Connect to the room (required before accessing local_participant)
+    await ctx.connect(auto_subscribe=AutoSubscribe.SUBSCRIBE_ALL)
+    print(f"[CallerAgent] Connected to room: {ctx.room.name}")
 
     # Extract session_id from room name (format: voila-test-{session_id})
     session_id = ctx.room.name.replace("voila-test-", "")
@@ -752,7 +756,7 @@ async def entrypoint(ctx: JobContext):
     scenario = await fetch_scenario(session_id, config.voila_api_url)
     print(f"[CallerAgent] Scenario loaded - Goal: {scenario.goal}")
 
-    # Run conversation in the pre-connected room
+    # Run conversation in the connected room
     # In worker mode, both agents are dispatched simultaneously, so skip READY signal wait
     await run_caller_agent_in_room(
         session_id,
