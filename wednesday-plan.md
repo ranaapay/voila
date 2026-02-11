@@ -1,5 +1,12 @@
 # Voila Voice Agent Platform - Wednesday Implementation Plan
 
+> **Last Updated:** 2026-02-11 (after PR #2 merge)
+>
+> **Status Summary:**
+> - ✅ **DONE:** Turkish language, Sample rate (48kHz), Freya STT migration
+> - ⚠️ **NEEDS FIX:** VAD thresholds misaligned (caller=15/300ms, support=25/500ms)
+> - 🔴 **TODO:** Worker pool, Silero VAD, Telemetry, Voila Score
+
 ## Executive Summary
 
 This document details the complete implementation plan for fixing 4 critical issues in Voila, a Voice AI testing platform being built for a hackathon. The goal is to create "**Voila Benchmark**" - a standardized way to evaluate voice AI agents, similar to how MMLU evaluates LLMs or SWE-bench evaluates coding agents.
@@ -16,16 +23,29 @@ The hackathon requires using **Freya TTS**, which is:
 
 This means ALL conversations must be in Turkish.
 
+### Current Architecture (After PR #1 + PR #2)
+
+| Component | Current State |
+|-----------|---------------|
+| **STT** | Freya STT (fal.ai, Turkish, Whisper TRT) ✅ |
+| **LLM** | Groq (llama-3.1-8b-instant) ✅ |
+| **TTS** | Freya TTS streaming (24kHz native → 48kHz resample) ✅ |
+| **Audio** | 48kHz mono, 20ms frames (960 samples) ✅ |
+| **VAD** | Energy-based, thresholds misaligned ⚠️ |
+| **Spawn** | Fresh Python process per session (~20-30s) 🔴 |
+| **Telemetry** | Basic transcript only 🔴 |
+
 ---
 
 ## Table of Contents
 
 1. [Problem 1: 30-Second Startup Delay](#problem-1-30-second-startup-delay)
 2. [Problem 2: Agents Talk Over Each Other](#problem-2-agents-talk-over-each-other)
-3. [Problem 3: High-Pitched Fast Audio](#problem-3-high-pitched-fast-audio)
+3. [~~Problem 3: High-Pitched Fast Audio~~](#problem-3-high-pitched-fast-audio) ✅ FIXED
 4. [Problem 4: No Data Collection](#problem-4-no-data-collection)
-5. [Implementation Order](#implementation-order)
-6. [File-by-File Changes](#file-by-file-changes)
+5. [Voila Score - Golden Metric](#voila-score---golden-metric)
+6. [Implementation Order](#implementation-order)
+7. [File-by-File Changes](#file-by-file-changes)
 
 ---
 
@@ -98,7 +118,7 @@ We spawn the responder first, wait 1 second, then spawn the caller. This ensures
 
 #### Source 4: Responder Waiting for Caller (up to 60 seconds)
 
-**Location:** `agents/support_agent/main.py:286-292`
+**Location:** `agents/support_agent/main.py:283-287`
 
 ```python
 # Wait for caller to join
@@ -125,7 +145,7 @@ The caller waits for the responder to publish an audio track.
 
 #### Source 6: Caller Waiting for READY Signal (up to 10 seconds)
 
-**Location:** `agents/caller_agent/main.py:341-345`
+**Location:** `agents/caller_agent/main.py:342-346`
 
 ```python
 try:
@@ -209,7 +229,7 @@ if __name__ == "__main__":
 
 **File:** `agents/caller_agent/main.py`
 
-**Current structure (lines 672-698):**
+**Current structure (lines 659-685):**
 ```python
 def main():
     """Main entry point."""
@@ -298,8 +318,8 @@ async def run_caller_agent_with_context(
     # Use the room from context (already connected!)
     room = ctx.room
 
-    # Set up audio source for our speech
-    audio_source = rtc.AudioSource(sample_rate=24000, num_channels=1)
+    # Set up audio source for our speech (48kHz to match LiveKit default)
+    audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
     track = rtc.LocalAudioTrack.create_audio_track("caller-audio", audio_source)
     options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await room.local_participant.publish_track(track, options)
@@ -536,7 +556,7 @@ primary_region = "ams"  # Amsterdam, close to most LiveKit regions
 ```bash
 cd agents/caller_agent
 fly launch --name voila-caller-worker
-fly secrets set GROQ_API_KEY=xxx DEEPGRAM_API_KEY=xxx FAL_AI_API_KEY=xxx LIVEKIT_API_KEY=xxx LIVEKIT_API_SECRET=xxx
+fly secrets set GROQ_API_KEY=xxx FAL_AI_API_KEY=xxx LIVEKIT_API_KEY=xxx LIVEKIT_API_SECRET=xxx
 fly deploy
 ```
 
@@ -560,6 +580,8 @@ During conversations, both agents sometimes speak at the same time, creating gar
 
 #### Issue 1: Different Silence Thresholds
 
+> ⚠️ **CURRENT STATE (after PR #2):** Thresholds are STILL misaligned!
+
 The two agents use different timings to detect when speech has ended:
 
 **Caller Agent** (`agents/caller_agent/main.py:232`):
@@ -567,14 +589,14 @@ The two agents use different timings to detect when speech has ended:
 SILENCE_THRESHOLD = 15  # ~300ms of silence at 20ms frames
 ```
 
-**Responder Agent** (`agents/support_agent/main.py:236`):
+**Responder Agent** (`agents/support_agent/main.py:231`):
 ```python
-SILENCE_THRESHOLD = 75  # ~1.5 seconds of silence
+SILENCE_THRESHOLD = 25  # ~500ms of silence at 20ms frames
 ```
 
 This means:
 - Caller thinks responder has stopped after 300ms of silence
-- Responder thinks caller has stopped after 1500ms of silence
+- Responder thinks caller has stopped after 500ms of silence
 
 When the responder pauses briefly (normal in speech), the caller jumps in thinking it's their turn.
 
@@ -598,6 +620,17 @@ Problems with this approach:
 There's no coordination between agents about whose turn it is. Each agent independently decides when to speak based on its local VAD detection.
 
 ### The Solution: Silero VAD + Turn State Machine
+
+#### Quick Fix (15 minutes)
+
+**File:** `agents/caller_agent/main.py:232`
+```python
+# Change from:
+SILENCE_THRESHOLD = 15  # ~300ms
+
+# To:
+SILENCE_THRESHOLD = 25  # ~500ms (match support agent)
+```
 
 #### What is Silero VAD?
 
@@ -940,66 +973,30 @@ elif vad_event.type == VADEventType.END_OF_SPEECH:
 
 ## Problem 3: High-Pitched Fast Audio
 
-### What's Happening
+> ✅ **STATUS: FIXED in PR #2**
+>
+> The team chose to standardize on **48kHz** (LiveKit default) instead of 24kHz.
+> TTS outputs at 24kHz and is resampled to 48kHz before publishing.
 
-The audio sounds like chipmunks - high pitched and speaking way too fast. This makes the demo unusable.
+### What Was Happening
 
-### Root Cause: Sample Rate Mismatch
+The audio sounded like chipmunks - high pitched and speaking way too fast.
 
-**The Bug:**
+### Root Cause (Was)
 
-| Component | Sample Rate | Notes |
-|-----------|-------------|-------|
-| Freya TTS output | 24000 Hz | Correct |
-| Caller publishes audio | 24000 Hz | Correct |
-| Responder publishes audio | 24000 Hz | Correct |
-| **Responder interprets incoming audio** | **48000 Hz** | **BUG!** |
+Sample rate mismatch - audio recorded at 24kHz was being interpreted as 48kHz.
 
-When audio recorded at 24000 Hz is interpreted as 48000 Hz:
-- Playback is 2x faster (48000/24000 = 2)
-- Pitch is 1 octave higher (frequency doubled)
+### The Fix (Applied)
 
-**Evidence in code:**
+Both agents now use 48kHz AudioSource:
+- `agents/caller_agent/main.py:314`: `rtc.AudioSource(sample_rate=48000, num_channels=1)`
+- `agents/support_agent/main.py:272`: `rtc.AudioSource(sample_rate=48000, num_channels=1)`
 
-`agents/support_agent/main.py:63`:
-```python
-async def transcribe(self, audio_data: bytes, sample_rate: int = 48000) -> str:
-#                                                              ^^^^^
-#                                                              BUG: Should be 24000
-```
+TTS audio (24kHz) is resampled to 48kHz before publishing.
 
-`agents/support_agent/main.py:363`:
-```python
-sample_rate = getattr(first_frame, 'sample_rate', 48000)
-#                                                 ^^^^^
-#                                                 BUG: Default should be 24000
-```
+### Additional: Create Constants File (Still Needed)
 
-### The Fix
-
-**File:** `agents/support_agent/main.py`
-
-Line 63 - Change function signature:
-```python
-# BEFORE:
-async def transcribe(self, audio_data: bytes, sample_rate: int = 48000) -> str:
-
-# AFTER:
-async def transcribe(self, audio_data: bytes, sample_rate: int = 24000) -> str:
-```
-
-Line 363 - Change default:
-```python
-# BEFORE:
-sample_rate = getattr(first_frame, 'sample_rate', 48000)
-
-# AFTER:
-sample_rate = getattr(first_frame, 'sample_rate', 24000)
-```
-
-### Additional: Create Constants File
-
-To prevent this bug from happening again, centralize audio constants:
+To prevent future mismatches, centralize audio constants:
 
 **New file:** `agents/shared/constants.py`
 ```python
@@ -1009,33 +1006,19 @@ Shared constants for Voila voice agents.
 All audio in the system uses these standardized settings.
 """
 
-# Audio format
-SAMPLE_RATE = 24000      # Hz - matches Freya TTS output
+# Audio format - 48kHz to match LiveKit default
+SAMPLE_RATE = 48000      # Hz - LiveKit default
+TTS_SAMPLE_RATE = 24000  # Hz - Freya TTS native output
 CHANNELS = 1             # Mono
 SAMPLE_WIDTH = 2         # 16-bit (2 bytes per sample)
 
 # Frame settings
 FRAME_DURATION_MS = 20   # 20ms per frame
-SAMPLES_PER_FRAME = SAMPLE_RATE * FRAME_DURATION_MS // 1000  # 480 samples
+SAMPLES_PER_FRAME = SAMPLE_RATE * FRAME_DURATION_MS // 1000  # 960 samples at 48kHz
 
 # Derived
-BYTES_PER_FRAME = SAMPLES_PER_FRAME * SAMPLE_WIDTH * CHANNELS  # 960 bytes
+BYTES_PER_FRAME = SAMPLES_PER_FRAME * SAMPLE_WIDTH * CHANNELS  # 1920 bytes
 ```
-
-Update both agents to import from this:
-```python
-from shared.constants import SAMPLE_RATE, SAMPLES_PER_FRAME
-
-audio_source = rtc.AudioSource(sample_rate=SAMPLE_RATE, num_channels=1)
-```
-
-### Expected Results
-
-| Metric | Before | After |
-|--------|--------|-------|
-| Audio pitch | 1 octave too high | Normal |
-| Audio speed | 2x too fast | Normal |
-| Transcription accuracy | Poor | Normal |
 
 ---
 
@@ -1116,7 +1099,7 @@ export interface TurnTelemetry {
   // === Content ===
 
   transcript: string;                // What was said
-  transcriptConfidence: number;      // Deepgram confidence (0-1)
+  transcriptConfidence: number;      // Freya STT confidence (0-1)
   responseText: string;              // What was responded (if any)
   responseTokens: number;            // Token count
 
@@ -1326,50 +1309,220 @@ After implementation, each conversation will have:
 
 ---
 
-## Implementation Order
+## Voila Score - Golden Metric
+
+### Overview
+
+A single number (0-100) combining 7 dimensions of voice AI quality.
+
+**Create separate document:** `docs/voila-benchmark.md` with detailed measurement guide.
+
+### Dimensions
+
+| # | Dimension | Weight | Type | What It Measures |
+|---|-----------|--------|------|------------------|
+| 1 | **Speed** | 10% | Auto | Response latency (target: <500ms) |
+| 2 | **Understanding** | 15% | Auto | Freya STT confidence (0-1) |
+| 3 | **Naturalness** | 15% | Auto | Turn-taking quality (overlaps, gaps) |
+| 4 | **Task Success** | 30% | LLM | Goal completion rating (0-10) |
+| 5 | **Error Recovery** | 10% | LLM | Confusion handling rating (0-10) |
+| 6 | **Language Quality** | 10% | LLM | Turkish fluency rating (0-10) |
+| 7 | **Empathy/Tone** | 10% | LLM | Emotional appropriateness (0-10) |
+
+### Calculation Formulas
+
+#### Automatic Metrics (from telemetry)
+
+**Speed Score:**
+```python
+speed_score = 100 - min(100, avg_response_ms / 20)
+# <500ms = 75+, 500-1000ms = 50-75, >2000ms = 0
+```
+
+**Understanding Score:**
+```python
+understanding_score = avg_transcript_confidence * 100
+```
+
+**Naturalness Score:**
+```python
+overlap_penalty = min(50, total_overlap_ms / 100)
+gap_penalty = min(50, abs(avg_gap_ms - 500) / 20)  # 500ms is ideal
+naturalness_score = 100 - overlap_penalty - gap_penalty
+```
+
+#### LLM-Judge Metrics
+
+**Task Success (30%):**
+```
+Rate how well the agent achieved the caller's goal (0-10):
+- 10: Goal fully achieved with excellent service
+- 7-9: Goal achieved with minor issues
+- 4-6: Goal partially achieved
+- 1-3: Goal mostly failed
+- 0: Complete failure
+```
+
+**Error Recovery (10%):**
+```
+Rate how well the agent handled misunderstandings (0-10):
+- 10: Gracefully clarified and recovered
+- 7-9: Good recovery with minor friction
+- 4-6: Eventually recovered but awkward
+- 1-3: Poor recovery, conversation derailed
+- 0: No recovery, complete confusion
+(If no errors occurred, rate 10)
+```
+
+**Language Quality (10%):**
+```
+Rate the Turkish language quality (0-10):
+- 10: Perfect Turkish, natural and fluent
+- 7-9: Good Turkish, minor issues
+- 4-6: Understandable but unnatural
+- 1-3: Poor Turkish, hard to understand
+- 0: Not Turkish or incomprehensible
+```
+
+**Empathy/Tone (10%):**
+```
+Rate the agent's emotional intelligence (0-10):
+- 10: Perfect empathy, appropriate tone throughout
+- 7-9: Good emotional awareness
+- 4-6: Adequate but could be warmer
+- 1-3: Cold or inappropriate tone
+- 0: Rude or offensive
+```
+
+### Final Formula
 
 ```
-Day 1 (Morning): Phase 1 - Quick Wins
-├── Fix sample rate (30 min)
-├── Switch to Turkish (2 hours)
-└── Test: Record conversation, verify audio quality + Turkish
+VoilaScore =
+  0.10 × SpeedScore +
+  0.15 × UnderstandingScore +
+  0.15 × NaturalnessScore +
+  0.30 × TaskSuccessScore +
+  0.10 × ErrorRecoveryScore +
+  0.10 × LanguageQualityScore +
+  0.10 × EmpathyScore
+```
 
-Day 1 (Afternoon): Phase 2 - Turn-Taking
+### Grading Scale
+
+| Score | Grade | Meaning |
+|-------|-------|---------|
+| 90-100 | A+ | Exceptional - production ready |
+| 80-89 | A | Excellent - minor improvements |
+| 70-79 | B | Good - needs some work |
+| 60-69 | C | Acceptable - noticeable issues |
+| 50-59 | D | Below average - significant problems |
+| 0-49 | F | Failing - major issues |
+
+### Implementation for Voila Score
+
+**New files needed:**
+1. `src/lib/evaluation/voila-score.ts` - Score calculation logic
+2. `src/lib/evaluation/llm-judge-prompts.ts` - LLM judge prompts (Turkish)
+3. `docs/voila-benchmark.md` - Public documentation
+4. UI components for score display and breakdown
+
+---
+
+## Implementation Order (Updated)
+
+> ✅ Phase 1 (Turkish + Sample Rate) is **DONE** in PR #1 and PR #2
+
+```
+Day 1: Quick Fixes + Turn-Taking
+├── Fix silence threshold mismatch (15 min)
+│   └── agents/caller_agent/main.py:232 → SILENCE_THRESHOLD = 25
+├── Create agents/shared/ directory (30 min)
+│   ├── __init__.py
+│   └── constants.py (SAMPLE_RATE=48000, TTS_SAMPLE_RATE=24000)
 ├── Implement Silero VAD (2 hours)
-├── Create TurnManager (2 hours)
-└── Test: Watch conversation, verify no overlaps
+│   └── Replace energy-based VAD in both agents
+├── Create TurnManager class (2 hours)
+│   └── agents/shared/turn_manager.py
+└── Test: Verify no overlapping speech
 
-Day 2-3: Phase 3 - Startup Time
-├── Convert agents to worker pattern (1 day)
-├── Update session manager for dispatch (4 hours)
+Day 2-3: Startup Time (Worker Pool)
+├── Convert caller_agent to worker pattern (4 hours)
+│   └── Add entrypoint() function
+├── Convert support_agent to worker pattern (4 hours)
+│   └── Same conversion
+├── Create dispatch.ts helper (2 hours)
+│   └── src/lib/livekit/dispatch.ts
+├── Update session-manager.ts (2 hours)
+│   └── Use dispatch instead of spawn
+├── Create Dockerfiles + fly.toml (2 hours)
+│   └── For both agents
 ├── Deploy to Fly.io (4 hours)
 └── Test: Measure startup time (<3s target)
 
-Day 4: Phase 4 - Telemetry
-├── Create database schema (1 hour)
-├── Create API endpoint (1 hour)
-├── Enhance LatencyTracker (3 hours)
-├── Test: Verify data in database
-└── (Optional) Create basic dashboard view
+Day 4: Telemetry + Voila Score
+├── Create voice-telemetry.ts schema (1 hour)
+├── Create telemetry API route (1 hour)
+├── Enhance Python LatencyTracker to report to API (3 hours)
+├── Implement voila-score.ts calculation (2 hours)
+├── Create LLM judge prompts (Turkish) (1 hour)
+├── Build score display UI components (3 hours)
+└── Test: Full end-to-end with score display
 ```
 
 ---
 
 ## File-by-File Change Summary
 
-| File | Phase | Changes |
-|------|-------|---------|
-| `agents/support_agent/main.py` | 1,2 | Fix sample rate, Turkish, Silero VAD |
-| `agents/caller_agent/main.py` | 1,2,3,4 | Turkish, Silero VAD, Worker pattern, Telemetry |
-| `agents/caller_agent/persona_handler.py` | 1 | Turkish system prompt |
-| `agents/caller_agent/tts_falai.py` | 1 | Voice selection |
-| `agents/shared/__init__.py` | 2 | New file (package init) |
-| `agents/shared/constants.py` | 3 | New file (audio constants) |
-| `agents/shared/turn_manager.py` | 2 | New file |
-| `agents/caller_agent/Dockerfile` | 3 | New file |
-| `agents/caller_agent/fly.toml` | 3 | New file |
-| `src/lib/realtime-voice/session-manager.ts` | 3 | Dispatch instead of spawn |
-| `src/lib/livekit/dispatch.ts` | 3 | New file |
-| `src/db/schema/voice-telemetry.ts` | 4 | New file |
-| `src/app/api/realtime/telemetry/route.ts` | 4 | New file |
-| `src/lib/scenario-generation/generation-prompt.ts` | 1 | Turkish generation |
+### Already Done ✅
+| File | Status |
+|------|--------|
+| `agents/caller_agent/persona_handler.py` | ✅ Turkish prompts |
+| `agents/caller_agent/main.py` | ✅ 48kHz, Freya STT, Turkish |
+| `agents/support_agent/main.py` | ✅ 48kHz, Freya STT, Turkish |
+
+### Remaining Changes
+| File | Day | Changes |
+|------|-----|---------|
+| `agents/caller_agent/main.py:232` | 1 | Change SILENCE_THRESHOLD 15→25 |
+| `agents/caller_agent/main.py` | 1 | Replace energy VAD with Silero |
+| `agents/support_agent/main.py` | 1 | Add Silero VAD import + use |
+| `agents/shared/__init__.py` | 1 | New: Package init |
+| `agents/shared/constants.py` | 1 | New: SAMPLE_RATE=48000, etc. |
+| `agents/shared/turn_manager.py` | 1 | New: TurnManager class |
+| `agents/caller_agent/main.py` | 2-3 | Add worker entrypoint() |
+| `agents/support_agent/main.py` | 2-3 | Add worker entrypoint() |
+| `agents/caller_agent/Dockerfile` | 2-3 | New: Worker container |
+| `agents/support_agent/Dockerfile` | 2-3 | New: Worker container |
+| `agents/caller_agent/fly.toml` | 2-3 | New: Fly.io deployment |
+| `agents/support_agent/fly.toml` | 2-3 | New: Fly.io deployment |
+| `src/lib/livekit/dispatch.ts` | 2-3 | New: Dispatch helper |
+| `src/lib/realtime-voice/session-manager.ts` | 2-3 | Use dispatch vs spawn |
+| `src/db/schema/voice-telemetry.ts` | 4 | New: Telemetry schema |
+| `src/app/api/realtime/telemetry/route.ts` | 4 | New: Telemetry API |
+| `src/lib/evaluation/voila-score.ts` | 4 | New: Score calculation |
+| `src/lib/evaluation/llm-judge-prompts.ts` | 4 | New: Turkish judge prompts |
+| `docs/voila-benchmark.md` | 4 | New: Public documentation |
+
+---
+
+## Verification Checklist
+
+### Already Working ✅
+- [x] **Audio Quality**: 48kHz standardized, TTS resamples correctly
+- [x] **Turkish**: STT uses `language: "tr"`, prompts in Turkish
+- [x] **Dual Agents**: Caller + Support spawn and communicate
+
+### Needs Testing After Changes
+- [ ] **Turn-Taking**: Watch live conversation, no overlapping speech
+- [ ] **Startup Time**: Measure time from request to first speech (<3s)
+- [ ] **Telemetry**: Check `voice_telemetry` table has data
+- [ ] **Voila Score**: Verify all 7 dimensions calculated correctly
+- [ ] **LLM Judge**: Verify Turkish prompts work for each dimension
+
+---
+
+## Notes
+
+- `agents/shared/` directory does NOT exist yet - support_agent imports from caller_agent directly
+- Caller agent imports `silero` (line 37) but doesn't use it
+- All LLM judge prompts need to be in Turkish for evaluating Turkish conversations
