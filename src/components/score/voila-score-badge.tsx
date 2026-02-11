@@ -34,7 +34,7 @@ export function VoilaScoreBadge({
     <Card>
       <CardContent className="flex items-center justify-center gap-4">
         <span className={cn("font-bold tabular-nums", styles.score)}>
-          {score.toFixed(1)}
+          {score}
         </span>
         <span
           className={cn(

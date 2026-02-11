@@ -70,9 +70,9 @@ export default async function ConversationDetailPage({
     });
     if (telemetry) {
       telemetryData = {
-        turnTelemetry: (telemetry.turnTelemetry ?? []) as TurnTelemetry[],
-        sessionTelemetry: telemetry.sessionTelemetry as SessionTelemetry | null,
-        voilaScore: telemetry.voilaScore as VoilaScoreResult | null,
+        turnTelemetry: telemetry.turnTelemetry ?? [],
+        sessionTelemetry: telemetry.sessionTelemetry,
+        voilaScore: telemetry.voilaScore,
       };
     }
   }

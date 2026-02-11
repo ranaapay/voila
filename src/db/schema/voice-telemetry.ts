@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 import { livekitSessions } from "./livekit-sessions";
+import type { VoilaScoreResult } from "@/lib/evaluation/voila-score";
 
 /**
  * Per-turn telemetry data collected during a realtime voice session.
@@ -114,9 +115,8 @@ export const voiceTelemetry = sqliteTable("voice_telemetry", {
     .default(null),
 
   // Voila score (calculated after evaluation)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   voilaScore: text("voila_score", { mode: "json" })
-    .$type<any>()
+    .$type<VoilaScoreResult | null>()
     .default(null),
 
   createdAt: integer("created_at", { mode: "timestamp" })

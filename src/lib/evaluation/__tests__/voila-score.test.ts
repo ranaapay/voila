@@ -322,4 +322,14 @@ describe("calculateVoilaScore", () => {
     expect(result.breakdown.languageQuality).toBeDefined();
     expect(result.breakdown.empathy).toBeDefined();
   });
+
+  it("includes telemetry diagnostics in result", () => {
+    const result = calculateVoilaScore(perfectSession, perfectLLM);
+    expect(result.telemetry).toBeDefined();
+    expect(result.telemetry.avgResponseMs).toBe(perfectSession.avgResponseMs);
+    expect(result.telemetry.p95ResponseMs).toBe(perfectSession.p95ResponseMs);
+    expect(result.telemetry.avgConfidence).toBe(perfectSession.avgTranscriptConfidence);
+    expect(result.telemetry.totalOverlapMs).toBe(perfectSession.totalOverlapMs);
+    expect(result.telemetry.overlapCount).toBe(perfectSession.overlapCount);
+  });
 });

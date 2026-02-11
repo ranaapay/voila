@@ -10,6 +10,10 @@ export function TimelineVisualization({
   turns,
   totalDurationMs,
 }: TimelineVisualizationProps) {
+  if (totalDurationMs === 0 || turns.length === 0) {
+    return <div className="text-sm text-muted-foreground">No timeline data available.</div>;
+  }
+
   const totalSeconds = (totalDurationMs / 1000).toFixed(1);
 
   return (

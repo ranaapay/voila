@@ -1,5 +1,6 @@
 import type { TurnTelemetry, SessionTelemetry } from "@/db/schema/voice-telemetry";
 
+/** All scores on 0-100 scale. The LLM judge returns 0-10; callers must multiply by 10 before passing here. */
 export interface LLMJudgeScores {
   taskSuccess: number;
   errorRecovery: number;
@@ -18,6 +19,13 @@ export interface VoilaScoreResult {
     errorRecovery: number;
     languageQuality: number;
     empathy: number;
+  };
+  telemetry: {
+    avgResponseMs: number;
+    p95ResponseMs: number;
+    avgConfidence: number;
+    totalOverlapMs: number;
+    overlapCount: number;
   };
 }
 
@@ -179,6 +187,13 @@ export function calculateVoilaScore(
       errorRecovery: llm.errorRecovery,
       languageQuality: llm.languageQuality,
       empathy: llm.empathy,
+    },
+    telemetry: {
+      avgResponseMs: session.avgResponseMs,
+      p95ResponseMs: session.p95ResponseMs,
+      avgConfidence: session.avgTranscriptConfidence,
+      totalOverlapMs: session.totalOverlapMs,
+      overlapCount: session.overlapCount,
     },
   };
 }

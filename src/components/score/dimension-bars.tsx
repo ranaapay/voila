@@ -37,10 +37,10 @@ export function DimensionBars({ dimensions }: DimensionBarsProps) {
               </span>
             </span>
             <span className="font-medium tabular-nums">
-              {dimensions[key].toFixed(1)}
+              {Math.round(dimensions[key])}
             </span>
           </div>
-          <Progress value={dimensions[key] * 10} />
+          <Progress value={dimensions[key]} />
         </div>
       ))}
     </div>
