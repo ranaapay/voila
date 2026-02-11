@@ -15,11 +15,16 @@ class Turn:
 
 @dataclass
 class ConversationManager:
-    """Tracks conversation state and reports to Voila API."""
+    """Tracks conversation state and optionally reports to Voila API.
+
+    When report_to_api=False (default), only tracks turns locally.
+    The support agent is the sole reporter to avoid duplicate turns.
+    """
 
     session_id: str
     max_turns: int
     api_url: str
+    report_to_api: bool = False
     turns: List[Turn] = field(default_factory=list)
     ended: bool = False
     end_reason: str = ""
@@ -36,14 +41,17 @@ class ConversationManager:
 
     async def report_turn(self, role: Literal["caller", "agent"], content: str) -> dict:
         """
-        Report a conversation turn to Voila API.
+        Track a conversation turn locally and optionally report to Voila API.
+
+        The support agent is the sole reporter to the API to avoid duplicate turns.
+        The caller agent only tracks turns locally for conversation state management.
 
         Args:
             role: Who spoke ("caller" or "agent")
             content: What was said
 
         Returns:
-            API response with status and optional end information
+            API response with status and optional end information, or local status
         """
         # Check for end marker in content
         is_end_marker = "[CONVERSATION_END]" in content
@@ -53,6 +61,13 @@ class ConversationManager:
 
         # Store locally
         self.turns.append(Turn(role=role, content=clean_content))
+
+        # If not reporting to API, just track locally
+        if not self.report_to_api:
+            if is_end_marker:
+                self.ended = True
+                self.end_reason = "end_marker"
+            return {"status": "active", "turnCount": self.turn_count}
 
         # Report to API
         url = f"{self.api_url}/api/realtime/agent/transcript"

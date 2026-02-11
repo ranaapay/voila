@@ -39,18 +39,18 @@ export async function POST() {
     const [agent] = await db
       .insert(agents)
       .values({
-        name: "Voice Test Agent",
-        description: "Agent for testing voice pipeline",
-        systemPrompt: `You are a helpful restaurant reservation assistant for "The Garden Bistro".
+        name: "Restoran Rezervasyon Asistanı",
+        description: "Sesli test hattı için rezervasyon asistanı",
+        systemPrompt: `Sen "Bahçe Bistro" restoranı için çalışan yardımsever bir rezervasyon asistanısın.
 
-Your job is to help customers make table reservations. You should:
-- Greet the customer warmly
-- Ask for party size, date, and time
-- Check availability and confirm the reservation
-- Get the customer's name and phone number
-- Repeat the full booking details before confirming
+Görevin müşterilerin masa rezervasyonu yapmalarına yardımcı olmak. Yapman gerekenler:
+- Müşteriyi sıcak bir şekilde karşıla
+- Kişi sayısı, tarih ve saat sor
+- Müsaitlik durumunu kontrol et ve rezervasyonu onayla
+- Müşterinin adını ve telefon numarasını al
+- Onaylamadan önce tüm rezervasyon detaylarını tekrarla
 
-Be professional and friendly. If requested times are unavailable, suggest alternatives.`,
+Profesyonel ve samimi ol. İstenen saatler müsait değilse alternatifler öner. Her zaman Türkçe konuş.`,
         model: "gemini-2.0-flash",
         temperature: 0.7,
       })
@@ -62,16 +62,16 @@ Be professional and friendly. If requested times are unavailable, suggest altern
     const [scenario] = await db
       .insert(scenarios)
       .values({
-        name: "Voice Test Scenario - Dinner Reservation",
-        description: "Test scenario for voice pipeline validation",
+        name: "Sesli Test - Akşam Yemeği Rezervasyonu",
+        description: "Sesli test hattı doğrulaması için test senaryosu",
         personaDescription:
-          "A busy professional trying to make a dinner reservation for a special occasion. They want a table for 4 people at 7pm tonight.",
-        goal: "Book a table for 4 people at 7pm tonight",
+          "Özel bir akşam yemeği için rezervasyon yaptırmak isteyen yoğun bir profesyonel. Bu akşam saat 19:00 için 4 kişilik masa istiyor.",
+        goal: "Bu akşam saat 19:00 için 4 kişilik masa rezervasyonu yapmak",
         successCriteria:
-          "Agent confirms reservation with date, time, party size, and customer name",
-        initialMessage: "Hi, I'd like to make a reservation please.",
+          "Asistan tarih, saat, kişi sayısı ve müşteri adıyla rezervasyonu onaylar",
+        initialMessage: "Merhaba, rezervasyon yaptırmak istiyorum.",
         maxTurns: 10,
-        tags: ["voice-test", "reservation"],
+        tags: ["sesli-test", "rezervasyon"],
       })
       .returning();
 
@@ -111,37 +111,37 @@ Be professional and friendly. If requested times are unavailable, suggest altern
     await updateSessionStatus(session.sessionId, "active");
 
     const mockConversation: Array<{ role: "caller" | "agent"; content: string }> = [
-      { role: "caller", content: "Hi, I'd like to make a reservation please." },
+      { role: "caller", content: "Merhaba, rezervasyon yaptırmak istiyorum." },
       {
         role: "agent",
         content:
-          "Good evening! Welcome to The Garden Bistro. I'd be happy to help you with a reservation. For how many guests will you be dining with us?",
+          "İyi akşamlar! Bahçe Bistro'ya hoş geldiniz. Rezervasyon konusunda size yardımcı olmaktan mutluluk duyarım. Kaç kişi olacaksınız?",
       },
-      { role: "caller", content: "Four people, please." },
+      { role: "caller", content: "Dört kişi olacağız." },
       {
         role: "agent",
         content:
-          "Wonderful, a table for four. What date and time were you thinking?",
+          "Harika, dört kişilik bir masa. Hangi tarih ve saati düşünüyorsunuz?",
       },
-      { role: "caller", content: "Tonight at 7pm, if possible." },
+      { role: "caller", content: "Bu akşam saat 19:00, mümkünse." },
       {
         role: "agent",
         content:
-          "Let me check... Yes, we have availability at 7pm tonight for 4 guests. May I have a name for the reservation?",
+          "Bir bakayım... Evet, bu akşam saat 19:00 için 4 kişilik yerimiz var. Rezervasyon hangi isim üzerine olacak?",
       },
-      { role: "caller", content: "It's under Smith." },
+      { role: "caller", content: "Yılmaz adına olsun." },
       {
         role: "agent",
         content:
-          "Perfect, Mr. or Ms. Smith. To confirm: a table for 4 guests tonight at 7pm under the name Smith. Is that correct?",
+          "Tamam, Yılmaz. Onaylıyorum: Bu akşam saat 19:00'da Yılmaz adına 4 kişilik masa. Doğru mu?",
       },
-      { role: "caller", content: "Yes, that's right. Thank you!" },
+      { role: "caller", content: "Evet, doğru. Teşekkürler!" },
       {
         role: "agent",
         content:
-          "You're all set! We look forward to seeing you tonight at 7pm. Is there anything else I can help you with?",
+          "Rezervasyonunuz tamamlandı! Bu akşam saat 19:00'da sizi bekliyoruz. Başka yardımcı olabileceğim bir konu var mı?",
       },
-      { role: "caller", content: "No, that's all. Thanks! [CONVERSATION_END]" },
+      { role: "caller", content: "Hayır, hepsi bu. Teşekkürler! [CONVERSATION_END]" },
     ];
 
     for (const turn of mockConversation) {

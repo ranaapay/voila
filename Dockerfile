@@ -36,6 +36,9 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Copy migration script (runs before server starts to create missing tables + seed metrics)
+COPY --chown=nextjs:nodejs migrate.mjs /app/migrate.mjs
+
 # Copy entrypoint script (runs as root to fix volume permissions, then drops to nextjs)
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh

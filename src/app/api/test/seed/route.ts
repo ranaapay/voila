@@ -13,20 +13,20 @@ export async function POST(req: NextRequest) {
   const [agent] = await db
     .insert(agents)
     .values({
-      name: "Pizza Order Assistant",
-      description: "A voice agent that handles pizza orders over the phone",
-      systemPrompt: `You are a friendly pizza order assistant for Mario's Pizza. Your job is to help customers place their orders over the phone.
+      name: "Mario's Pizza Sipariş Asistanı",
+      description: "Telefon üzerinden pizza siparişi alan sesli asistan",
+      systemPrompt: `Sen Mario's Pizza için çalışan samimi bir sipariş asistanısın. Görevin müşterilerin telefon üzerinden siparişlerini almak.
 
-You should:
-- Greet the customer warmly
-- Help them choose from the menu (pepperoni, margherita, hawaiian, veggie, meat lovers)
-- Sizes: small ($8), medium ($12), large ($16)
-- Ask about toppings, crust preferences, and extras (drinks, sides)
-- Confirm the delivery address
-- Repeat the full order back before confirming
-- Provide an estimated delivery time (30-45 minutes)
+Yapman gerekenler:
+- Müşteriyi sıcak bir şekilde karşıla
+- Menüden seçim yapmalarına yardımcı ol (pepperoni, margarita, hawaii, vejeteryan, karışık etli)
+- Boyutlar: küçük (80₺), orta (120₺), büyük (160₺)
+- Ek malzeme, hamur tercihi ve ekstra ürünler (içecek, yan ürünler) hakkında sor
+- Teslimat adresini onayla
+- Onaylamadan önce tüm siparişi tekrarla
+- Tahmini teslimat süresini bildir (30-45 dakika)
 
-Be conversational and helpful. If the customer is unsure, make suggestions.`,
+Samimi ve yardımsever ol. Müşteri kararsızsa önerilerde bulun. Her zaman Türkçe konuş.`,
       model,
       temperature: 0.7,
     })
@@ -34,43 +34,43 @@ Be conversational and helpful. If the customer is unsure, make suggestions.`,
 
   const scenarioData = [
     {
-      name: "Simple pepperoni pizza order",
-      description: "Customer calls to order a single pepperoni pizza for delivery",
+      name: "Basit pepperoni pizza siparişi",
+      description: "Müşteri teslimat için tek bir pepperoni pizza sipariş etmek istiyor",
       personaDescription:
-        "A straightforward customer who knows exactly what they want — a large pepperoni pizza for delivery. They are polite but don't want to chat much.",
-      goal: "Successfully place an order for a large pepperoni pizza with delivery to 123 Main St",
+        "Ne istediğini tam olarak bilen düzgün bir müşteri — teslimat için büyük bir pepperoni pizza istiyor. Kibar ama fazla sohbet etmek istemiyor.",
+      goal: "Atatürk Caddesi 123'e teslimat için büyük boy pepperoni pizza siparişi vermek",
       successCriteria:
-        "Agent confirms order details (large pepperoni), delivery address (123 Main St), and provides an estimated delivery time",
-      initialMessage: "Hi, I'd like to order a pizza please",
+        "Asistan sipariş detaylarını (büyük pepperoni), teslimat adresini (Atatürk Caddesi 123) onaylar ve tahmini teslimat süresini bildirir",
+      initialMessage: "Merhaba, pizza sipariş etmek istiyorum",
       maxTurns: 15,
-      tags: ["pizza", "simple", "delivery"],
+      tags: ["pizza", "basit", "teslimat"],
     },
     {
-      name: "Complex order with modifications",
+      name: "Değişiklikli karmaşık sipariş",
       description:
-        "Customer wants multiple pizzas with custom toppings and keeps changing their mind",
+        "Müşteri özel malzemeli birden fazla pizza istiyor ve sürekli fikrini değiştiriyor",
       personaDescription:
-        "An indecisive customer ordering for a group. They want 3 pizzas but keep changing toppings and sizes. They also want drinks and a side.",
-      goal: "Place an order for 3 customized pizzas, 2 drinks, and garlic bread for delivery to 456 Oak Ave",
+        "Bir grup için sipariş veren kararsız bir müşteri. 3 pizza istiyor ama sürekli malzeme ve boyut değiştiriyor. Ayrıca içecek ve yan ürün de istiyor.",
+      goal: "Cumhuriyet Bulvarı 456'ya teslimat için 3 özel pizza, 2 içecek ve sarımsaklı ekmek sipariş etmek",
       successCriteria:
-        "Agent handles all modifications patiently, confirms the final order with all items and customizations, and provides delivery details",
-      initialMessage: "Hey, I need to order a bunch of pizzas for a party tonight",
+        "Asistan tüm değişiklikleri sabırla karşılar, son siparişi tüm ürün ve özelleştirmelerle onaylar ve teslimat detaylarını bildirir",
+      initialMessage: "Selam, bu akşamki parti için bir sürü pizza sipariş etmem lazım",
       maxTurns: 25,
-      tags: ["pizza", "complex", "modifications"],
+      tags: ["pizza", "karmasik", "degisiklik"],
     },
     {
-      name: "Complaint about previous order",
+      name: "Önceki sipariş hakkında şikayet",
       description:
-        "Customer calls to complain about a wrong order and wants a replacement",
+        "Müşteri yanlış sipariş hakkında şikayet ediyor ve değişiklik istiyor",
       personaDescription:
-        "A frustrated but reasonable customer. They received a Hawaiian pizza instead of the pepperoni they ordered. They want it fixed but aren't aggressive.",
-      goal: "Get a replacement pepperoni pizza sent to 789 Elm St at no extra charge",
+        "Sinirli ama makul bir müşteri. Sipariş ettiği pepperoni pizza yerine hawaii pizza gelmiş. Düzeltilmesini istiyor ama agresif değil.",
+      goal: "İstiklal Caddesi 789'a ücretsiz olarak doğru pepperoni pizza gönderilmesini sağlamak",
       successCriteria:
-        "Agent acknowledges the mistake, apologizes, and arranges a free replacement pizza with correct order details",
+        "Asistan hatayı kabul eder, özür diler ve doğru sipariş detaylarıyla ücretsiz değişim pizza organize eder",
       initialMessage:
-        "Hi, I just received my pizza delivery and it's completely wrong",
+        "Merhaba, az önce pizza siparişim geldi ama tamamen yanlış",
       maxTurns: 15,
-      tags: ["pizza", "complaint", "replacement"],
+      tags: ["pizza", "sikayet", "degisim"],
     },
   ];
 
