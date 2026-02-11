@@ -4,9 +4,13 @@ This agent acts as a generic call center representative (e.g., pizza place).
 It receives calls, takes orders, handles complaints, and provides support.
 
 Uses:
-- Deepgram for STT (speech-to-text)
+- Freya STT for speech-to-text
 - Groq LLM for generating responses
 - Freya TTS for speech synthesis
+
+Supports two modes:
+- Local mode: python main.py --session-id <id>
+- Worker mode: python main.py (registers with LiveKit, receives dispatched jobs)
 """
 
 # Early startup print for debugging
@@ -24,6 +28,7 @@ from typing import Optional
 import numpy as np
 from dotenv import load_dotenv
 from livekit import rtc
+from livekit.agents import JobContext, WorkerOptions, cli
 import httpx
 from groq import Groq
 
@@ -185,12 +190,9 @@ async def report_turn(session_id: str, api_url: str, role: str, content: str) ->
         return {"status": "error", "reason": str(e)}
 
 
-async def run_responder_agent(session_id: str) -> None:
-    """Main function to run the support agent."""
-    print(f"[ResponderAgent] Starting for session: {session_id}")
-
-    # Load config from environment
-    config = {
+def get_config() -> dict:
+    """Load configuration from environment variables."""
+    return {
         "voila_api_url": os.environ.get("VOILA_API_URL", "http://localhost:3000"),
         "livekit_url": os.environ["LIVEKIT_URL"],
         "groq_api_key": os.environ["GROQ_API_KEY"],
@@ -199,11 +201,8 @@ async def run_responder_agent(session_id: str) -> None:
         "groq_model": os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
     }
 
-    # Fetch agent config from Voila API
-    print("[ResponderAgent] Fetching agent config...")
-    try:
-        agent_config = await fetch_agent_config(session_id, config["voila_api_url"])
-        system_prompt = agent_config.get("systemPrompt", """Sen Mario's Pizza için çalışan güler yüzlü bir çağrı merkezi temsilcisisin.
+
+DEFAULT_SYSTEM_PROMPT = """Sen Mario's Pizza için çalışan güler yüzlü bir çağrı merkezi temsilcisisin.
 Görevlerin:
 - Pizza siparişi almak (boyut, malzeme, hamur tipi, teslimat/gel-al sor)
 - Menü, fiyatlar ve kampanyalar hakkında soruları yanıtlamak
@@ -211,13 +210,27 @@ Görevlerin:
 - Teslimat süresi ve çalışma saatleri bilgisi vermek
 - Sıcak, yardımsever ve verimli olmak
 
-ÖNEMLİ: Tüm yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş. Uzun açıklamalar yapma.""")
-        room_name = agent_config["roomName"]
-        agent_token = agent_config["agentToken"]
-        print(f"[ResponderAgent] Config loaded - Room: {room_name}")
-    except Exception as e:
-        print(f"[ResponderAgent] Failed to fetch config: {e}")
-        return
+ÖNEMLİ: Tüm yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş. Uzun açıklamalar yapma."""
+
+
+async def run_responder_agent_in_room(
+    session_id: str,
+    config: dict,
+    system_prompt: str,
+    room: rtc.Room,
+    send_ready_signal: bool = True,
+) -> None:
+    """
+    Run the responder agent conversation loop in an already-connected room.
+
+    Args:
+        session_id: The Voila session ID
+        config: Configuration dict
+        system_prompt: System prompt for the agent
+        room: Pre-connected LiveKit room
+        send_ready_signal: Whether to send READY signal (False for worker mode)
+    """
+    print(f"[ResponderAgent] Running in room: {room.name}")
 
     # Create responder agent
     agent = ResponderAgent(session_id, system_prompt, config)
@@ -227,23 +240,12 @@ Görevlerin:
     audio_buffer: list[rtc.AudioFrame] = []
     is_caller_speaking = False
     silence_frames = 0
-    session_ended = False  # Track if session has ended from API
-    SILENCE_THRESHOLD = 25  # ~500ms of silence (balanced: responsive but tolerates TTS gaps)
-    MIN_SPEECH_FRAMES = 15  # Minimum frames to consider valid speech (~300ms)
-    MAX_BUFFER_FRAMES = 500  # Maximum buffer before forcing process (~10 seconds)
+    session_ended = False
+    SILENCE_THRESHOLD = 25
+    MIN_SPEECH_FRAMES = 15
+    MAX_BUFFER_FRAMES = 500
 
-    # Connect to LiveKit room
-    print(f"[ResponderAgent] Connecting to room: {room_name}")
-    room = rtc.Room()
-
-    @room.on("participant_connected")
-    def on_participant_connected(participant: rtc.RemoteParticipant):
-        print(f"[ResponderAgent] Participant joined: {participant.identity}")
-
-    @room.on("participant_disconnected")
-    def on_participant_disconnected(participant: rtc.RemoteParticipant):
-        print(f"[ResponderAgent] Participant left: {participant.identity}")
-
+    # Event handler for track subscription
     @room.on("track_subscribed")
     def on_track_subscribed(
         track: rtc.Track,
@@ -252,21 +254,18 @@ Görevlerin:
     ):
         nonlocal caller_audio_track
         print(f"[ResponderAgent] Subscribed to track from {participant.identity}: {track.kind}")
-        print(f"[ResponderAgent] Track SID: {track.sid}, Publication SID: {publication.sid}")
-        print(f"[ResponderAgent] Track name: {publication.name}, Source: {publication.source}")
         if track.kind == rtc.TrackKind.KIND_AUDIO:
-            # Only subscribe to caller's audio (not other agents)
             if "caller" in participant.identity.lower():
                 caller_audio_track = track
-                print(f"[ResponderAgent] Got caller's audio track! Track SID: {track.sid}")
-            else:
-                print(f"[ResponderAgent] Ignoring audio from non-caller: {participant.identity}")
+                print(f"[ResponderAgent] Got caller's audio track!")
 
-    # Connect to room
-    await room.connect(config["livekit_url"], agent_token)
-    print("[ResponderAgent] Connected to room!")
-    print(f"[ResponderAgent] Local participant: {room.local_participant.identity}")
-    print(f"[ResponderAgent] Remote participants: {[p.identity for p in room.remote_participants.values()]}")
+    # Check for existing tracks (may already be subscribed in worker mode)
+    for participant in room.remote_participants.values():
+        for pub in participant.track_publications.values():
+            if pub.track and pub.track.kind == rtc.TrackKind.KIND_AUDIO:
+                if "caller" in participant.identity.lower():
+                    caller_audio_track = pub.track
+                    print(f"[ResponderAgent] Found existing caller audio track")
 
     # Set up audio source for publishing
     audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
@@ -275,8 +274,7 @@ Görevlerin:
     await room.local_participant.publish_track(track, options)
     print("[ResponderAgent] Published audio track")
 
-    # Wait for caller to join
-    print("[ResponderAgent] Waiting for caller to join...")
+    # Wait for caller's audio track
     wait_time = 0
     max_wait = 60
 
@@ -284,129 +282,82 @@ Görevlerin:
         await asyncio.sleep(0.5)
         wait_time += 0.5
         if int(wait_time) % 10 == 0 and wait_time == int(wait_time):
-            print(f"[ResponderAgent] Still waiting for caller... ({int(wait_time)}s)")
+            print(f"[ResponderAgent] Waiting for caller... ({int(wait_time)}s)")
 
     if caller_audio_track is None:
         print("[ResponderAgent] ERROR: Caller did not join within 60 seconds")
-        await room.disconnect()
         return
 
-    print("[ResponderAgent] Caller joined! Waiting for stable connection...")
+    print("[ResponderAgent] Caller found! Setting up audio stream...")
+    await asyncio.sleep(0.5)
 
-    # Wait a moment for the connection to stabilize
-    await asyncio.sleep(1.0)
-
-    print("[ResponderAgent] Connection stable. Setting up audio stream...")
-
-    # Create audio stream FIRST before sending ready signal
+    # Create audio stream
     audio_stream = rtc.AudioStream(caller_audio_track)
     print("[ResponderAgent] Audio stream created")
 
-    # Send "READY" signal to caller via data channel so it knows we're listening
-    await asyncio.sleep(0.1)  # Small delay to ensure stream is fully ready
-    ready_message = b"RESPONDER_READY"
-    try:
-        await room.local_participant.publish_data(ready_message)  # Default is reliable
-        print("[ResponderAgent] Sent READY signal to caller - now listening for audio")
-    except Exception as e:
-        print(f"[ResponderAgent] Warning: Could not send ready signal: {e}")
+    # Send READY signal if requested (local mode)
+    if send_ready_signal:
+        await asyncio.sleep(0.1)
+        try:
+            await room.local_participant.publish_data(b"RESPONDER_READY")
+            print("[ResponderAgent] Sent READY signal")
+        except Exception as e:
+            print(f"[ResponderAgent] Warning: Could not send ready signal: {e}")
 
     # Conversation loop
-
     async for frame_event in audio_stream:
         frame = frame_event.frame
-
-        # Detect speech based on audio energy - convert bytes to int16 samples
         samples = np.frombuffer(frame.data, dtype=np.int16)
+
         if len(samples) > 0:
             energy = np.sqrt(np.mean(samples.astype(np.float32) ** 2))
 
-            if energy > 300:  # Speech detected
+            if energy > 300:
                 if not is_caller_speaking:
                     print(f"[ResponderAgent] Speech started! Energy: {energy:.1f}")
                 is_caller_speaking = True
-                silence_frames = 0  # Reset silence counter on any speech
+                silence_frames = 0
                 audio_buffer.append(frame)
             elif is_caller_speaking:
                 audio_buffer.append(frame)
                 silence_frames += 1
 
-                # Only log every 20 frames to reduce noise
-                if silence_frames % 20 == 0:
-                    print(f"[ResponderAgent] Buffering... frames={len(audio_buffer)}, silence={silence_frames}/{SILENCE_THRESHOLD}, energy={energy:.1f}")
-
-                # End speech if: (enough silence AND enough audio) OR (max buffer reached)
                 should_process = (silence_frames >= SILENCE_THRESHOLD and len(audio_buffer) >= MIN_SPEECH_FRAMES) or \
                                  (len(audio_buffer) >= MAX_BUFFER_FRAMES)
                 if should_process:
-                    # End of speech - process it
                     is_caller_speaking = False
                     print(f"[ResponderAgent] Speech ended! Buffer: {len(audio_buffer)} frames")
 
                     if len(audio_buffer) >= MIN_SPEECH_FRAMES:
-                        # Debug: check frame properties
                         first_frame = audio_buffer[0]
-                        print(f"[ResponderAgent] Frame info: sample_rate={getattr(first_frame, 'sample_rate', 'N/A')}, "
-                              f"num_channels={getattr(first_frame, 'num_channels', 'N/A')}, "
-                              f"samples_per_channel={getattr(first_frame, 'samples_per_channel', 'N/A')}")
-
-                        # Combine audio frames - explicitly convert each frame's data to bytes
                         combined = b"".join(bytes(f.data) for f in audio_buffer)
-                        print(f"[ResponderAgent] Transcribing {len(combined)} bytes...")
-
-                        # Use the actual sample rate from the frame (LiveKit may resample)
                         sample_rate = getattr(first_frame, 'sample_rate', 48000)
-                        print(f"[ResponderAgent] Transcribing with sample_rate={sample_rate}")
-
-                        # Debug: save received audio to file
-                        debug_dir = os.path.join(project_root, "debug_audio")
-                        os.makedirs(debug_dir, exist_ok=True)
-                        debug_file = os.path.join(debug_dir, f"responder_recv_{session_id[:8]}_{int(time.time())}.wav")
-                        with wave.open(debug_file, "wb") as wf:
-                            wf.setnchannels(1)
-                            wf.setsampwidth(2)
-                            wf.setframerate(sample_rate)
-                            wf.writeframes(combined)
-                        print(f"[ResponderAgent] Saved debug audio: {debug_file}")
 
                         caller_text = await agent.transcribe(combined, sample_rate)
-                        print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                         if caller_text:
                             print(f"[ResponderAgent] Caller said: {caller_text}")
                             turn_result = await report_turn(session_id, config["voila_api_url"], "caller", caller_text)
 
-                            # Check if session has ended
-                            if turn_result.get("status") == "ended":
-                                print("[ResponderAgent] Session ended by API, stopping")
+                            if turn_result.get("status") == "ended" or agent.should_end():
                                 session_ended = True
                                 break
 
-                            # Check if should end
-                            if agent.should_end():
-                                print("[ResponderAgent] Max turns reached, ending")
-                                break
-
-                            # Generate response
                             response = await agent.generate_response(caller_text)
                             print(f"[ResponderAgent] Responding: {response}")
                             turn_result = await report_turn(session_id, config["voila_api_url"], "agent", response)
 
-                            # Check if session has ended after agent response
                             if turn_result.get("status") == "ended":
-                                print("[ResponderAgent] Session ended by API after response, stopping")
                                 session_ended = True
                                 break
 
-                            # Stream speech synthesis for lower latency
-                            # TTS returns 24kHz audio, resample to 48kHz to match AudioSource
+                            # Stream TTS audio
                             TTS_SAMPLE_RATE = 24000
                             TARGET_RATE = 48000
-                            FRAME_SIZE = int(TARGET_RATE * 0.02)  # 960 samples = 20ms at 48kHz
+                            FRAME_SIZE = int(TARGET_RATE * 0.02)
                             async for audio_chunk in agent.stream_speech(response):
                                 if audio_chunk and len(audio_chunk) > 0:
                                     try:
-                                        # Decode: WAV or raw PCM
                                         if audio_chunk[:4] == b"RIFF":
                                             with wave.open(io.BytesIO(audio_chunk), "rb") as wf:
                                                 src_rate = wf.getframerate()
@@ -416,14 +367,12 @@ Görevlerin:
                                             samples = np.frombuffer(audio_chunk, dtype=np.int16)
                                             src_rate = TTS_SAMPLE_RATE
 
-                                        # Resample to 48kHz if needed
                                         if src_rate != TARGET_RATE:
                                             orig_len = len(samples)
                                             target_len = int(orig_len * TARGET_RATE / src_rate)
                                             indices = np.linspace(0, orig_len - 1, target_len)
                                             samples = np.interp(indices, np.arange(orig_len), samples).astype(np.int16)
 
-                                        # Publish as 20ms frames
                                         for i in range(0, len(samples), FRAME_SIZE):
                                             chunk = samples[i:i + FRAME_SIZE]
                                             if len(chunk) < FRAME_SIZE:
@@ -438,28 +387,119 @@ Görevlerin:
                                     except Exception as e:
                                         print(f"[ResponderAgent] TTS frame error: {e}")
 
-                            # Check if should end after speaking
                             if agent.should_end():
-                                print("[ResponderAgent] Max turns reached after speaking, ending")
+                                session_ended = True
                                 break
 
                     audio_buffer.clear()
 
-        # Check session_ended flag at top level of loop
         if session_ended:
-            print("[ResponderAgent] Breaking out of audio loop - session ended")
             break
 
     print("[ResponderAgent] Conversation ended")
-    await room.disconnect()
+
+
+async def run_responder_agent(session_id: str) -> None:
+    """Main function to run the support agent (legacy local mode)."""
+    print(f"[ResponderAgent] Starting for session: {session_id}")
+
+    config = get_config()
+
+    # Fetch agent config from Voila API
+    print("[ResponderAgent] Fetching agent config...")
+    try:
+        agent_config = await fetch_agent_config(session_id, config["voila_api_url"])
+        system_prompt = agent_config.get("systemPrompt", DEFAULT_SYSTEM_PROMPT)
+        room_name = agent_config["roomName"]
+        agent_token = agent_config["agentToken"]
+        print(f"[ResponderAgent] Config loaded - Room: {room_name}")
+    except Exception as e:
+        print(f"[ResponderAgent] Failed to fetch config: {e}")
+        return
+
+    # Connect to LiveKit room
+    print(f"[ResponderAgent] Connecting to room: {room_name}")
+    room = rtc.Room()
+
+    @room.on("participant_connected")
+    def on_participant_connected(participant: rtc.RemoteParticipant):
+        print(f"[ResponderAgent] Participant joined: {participant.identity}")
+
+    @room.on("participant_disconnected")
+    def on_participant_disconnected(participant: rtc.RemoteParticipant):
+        print(f"[ResponderAgent] Participant left: {participant.identity}")
+
+    await room.connect(config["livekit_url"], agent_token)
+    print("[ResponderAgent] Connected to room!")
+
+    try:
+        await run_responder_agent_in_room(session_id, config, system_prompt, room, send_ready_signal=True)
+    finally:
+        await room.disconnect()
+        print("[ResponderAgent] Disconnected from room")
+
+
+async def entrypoint(ctx: JobContext):
+    """
+    LiveKit Agents SDK entrypoint — called when dispatched to a room.
+
+    This is the worker mode entry point. The room is already connected.
+    """
+    print(f"[ResponderAgent] Worker entrypoint called for room: {ctx.room.name}")
+
+    # Extract session_id from room name (format: voila-test-{session_id})
+    session_id = ctx.room.name.replace("voila-test-", "")
+    print(f"[ResponderAgent] Session ID: {session_id}")
+
+    config = get_config()
+
+    # Fetch agent config from Voila API
+    print("[ResponderAgent] Fetching agent config...")
+    try:
+        agent_config = await fetch_agent_config(session_id, config["voila_api_url"])
+        system_prompt = agent_config.get("systemPrompt", DEFAULT_SYSTEM_PROMPT)
+        print(f"[ResponderAgent] Config loaded")
+    except Exception as e:
+        print(f"[ResponderAgent] Failed to fetch config: {e}, using default prompt")
+        system_prompt = DEFAULT_SYSTEM_PROMPT
+
+    # Run conversation in the pre-connected room
+    # In worker mode, both agents are dispatched simultaneously, so skip READY signal
+    await run_responder_agent_in_room(
+        session_id,
+        config,
+        system_prompt,
+        ctx.room,
+        send_ready_signal=False,
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Support Agent for Voila")
-    parser.add_argument("--session-id", required=True, help="Voila session ID")
-    args = parser.parse_args()
+    """Main entry point — dual mode: local (with --session-id) or worker (with start/dev)."""
+    # Check if running in worker mode (livekit-agents CLI commands)
+    if len(sys.argv) > 1 and sys.argv[1] in ("start", "dev", "download-files"):
+        # Worker mode: let livekit-agents CLI handle everything
+        print("[ResponderAgent] Running in WORKER mode")
+        cli.run_app(
+            WorkerOptions(
+                entrypoint_fnc=entrypoint,
+                agent_name="voila-support",
+            )
+        )
+    elif "--session-id" in sys.argv:
+        # Legacy local mode: spawn per session
+        parser = argparse.ArgumentParser(description="Support Agent for Voila")
+        parser.add_argument("--session-id", required=True, help="Voila session ID for local mode")
+        args = parser.parse_args()
 
-    asyncio.run(run_responder_agent(args.session_id))
+        print("[ResponderAgent] Running in LOCAL mode")
+        asyncio.run(run_responder_agent(args.session_id))
+    else:
+        # No args - show help
+        print("Usage:")
+        print("  Worker mode: python main.py start")
+        print("  Local mode:  python main.py --session-id <session-id>")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

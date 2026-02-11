@@ -71,7 +71,7 @@ export async function uploadAudio(
 
   // Create form data
   const formData = new FormData();
-  formData.append("file", new Blob([audioBuffer]), `${publicId}.wav`);
+  formData.append("file", new Blob([new Uint8Array(audioBuffer)]), `${publicId}.wav`);
   formData.append("api_key", apiKey);
   formData.append("timestamp", timestamp.toString());
   formData.append("signature", signature);

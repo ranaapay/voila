@@ -1,10 +1,7 @@
-# Voila Caller Agent Dockerfile
-# Builds a containerized version of the caller agent for production deployment
+# Voila Caller Agent Worker Dockerfile
+# Build context: agents/ directory (to access shared modules)
 
 FROM python:3.11-slim
-
-# Set working directory
-WORKDIR /app
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,20 +9,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
-COPY requirements.txt .
-
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+COPY caller_agent/requirements.txt /app/caller_agent/requirements.txt
+RUN pip install --no-cache-dir -r /app/caller_agent/requirements.txt
 
 # Copy agent code
-COPY . .
+COPY caller_agent/ /app/caller_agent/
 
-# Set environment variables
+WORKDIR /app/caller_agent
+ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 
-# Default entrypoint
-ENTRYPOINT ["python", "main.py"]
-
-# Session ID is passed as argument
-CMD ["--session-id", ""]
+# Worker mode - start command registers with LiveKit
+CMD ["python", "main.py", "start"]
