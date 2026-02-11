@@ -5,10 +5,18 @@ import { TranscriptViewer } from "@/components/conversations/transcript-viewer";
 import { ScorePanel } from "@/components/conversations/score-panel";
 import { AudioFeaturesPanel } from "@/components/audio/audio-features-panel";
 import { InterruptionMetricsPanel } from "@/components/audio/interruption-metrics-panel";
+import { VoilaScoreBadge } from "@/components/score/voila-score-badge";
+import { DimensionBars } from "@/components/score/dimension-bars";
+import { LatencyCard } from "@/components/telemetry/latency-card";
+import { TimelineVisualization } from "@/components/telemetry/timeline-visualization";
 import { getConversation } from "../actions";
 import { db } from "@/db";
+import { voiceTelemetry } from "@/db/schema";
+import { eq } from "drizzle-orm";
 import Link from "next/link";
 import type { AudioFeatures } from "@/lib/audio/features";
+import type { VoilaScoreResult } from "@/lib/evaluation/voila-score";
+import type { TurnTelemetry, SessionTelemetry } from "@/db/schema/voice-telemetry";
 
 export default async function ConversationDetailPage({
   params,
@@ -49,6 +57,26 @@ export default async function ConversationDetailPage({
     (s) => s.metricName === "Turn-Taking Quality"
   )?.score;
 
+  // Fetch voice telemetry for livekit conversations
+  let telemetryData: {
+    turnTelemetry: TurnTelemetry[];
+    sessionTelemetry: SessionTelemetry | null;
+    voilaScore: VoilaScoreResult | null;
+  } | null = null;
+
+  if (conversation.source === "livekit" && conversation.livekitSessionId) {
+    const telemetry = await db.query.voiceTelemetry.findFirst({
+      where: eq(voiceTelemetry.sessionId, conversation.livekitSessionId),
+    });
+    if (telemetry) {
+      telemetryData = {
+        turnTelemetry: (telemetry.turnTelemetry ?? []) as TurnTelemetry[],
+        sessionTelemetry: telemetry.sessionTelemetry as SessionTelemetry | null,
+        voilaScore: telemetry.voilaScore as VoilaScoreResult | null,
+      };
+    }
+  }
+
   const title = conversation.source === "import"
     ? (agent?.name ?? "Imported Conversation")
     : conversation.source === "livekit"
@@ -73,7 +101,7 @@ export default async function ConversationDetailPage({
         <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
         <div className="mt-2 flex items-center gap-3">
           <Badge variant="outline">
-            {conversation.source === "import" ? "API Import" : conversation.source === "upload" ? "Audio Upload" : "Simulation"}
+            {conversation.source === "import" ? "API Import" : conversation.source === "upload" ? "Audio Upload" : conversation.source === "livekit" ? "LiveKit Voice" : "Simulation"}
           </Badge>
           <Badge
             variant={
@@ -111,6 +139,40 @@ export default async function ConversationDetailPage({
           audioFeatures={audioFeatures}
           turnTakingScore={turnTakingScore}
         />
+      )}
+
+      {/* Voila Score Section - Only for LiveKit conversations with telemetry */}
+      {telemetryData?.voilaScore && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Voila Score</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <VoilaScoreBadge
+                score={telemetryData.voilaScore.overall}
+                grade={telemetryData.voilaScore.grade}
+              />
+              <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
+            </div>
+
+            {telemetryData.sessionTelemetry && (
+              <LatencyCard
+                avgMs={telemetryData.sessionTelemetry.avgResponseMs}
+                p50Ms={telemetryData.sessionTelemetry.p50ResponseMs}
+                p95Ms={telemetryData.sessionTelemetry.p95ResponseMs}
+                maxMs={telemetryData.sessionTelemetry.maxResponseMs}
+              />
+            )}
+
+            {telemetryData.turnTelemetry.length > 0 && telemetryData.sessionTelemetry && (
+              <TimelineVisualization
+                turns={telemetryData.turnTelemetry}
+                totalDurationMs={telemetryData.sessionTelemetry.totalDurationMs}
+              />
+            )}
+          </CardContent>
+        </Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
