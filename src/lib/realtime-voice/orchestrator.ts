@@ -93,20 +93,22 @@ export async function endVoiceTest(
   // Update session status to ended
   await updateSessionStatus(sessionId, "ended");
 
-  // Cleanup LiveKit room first
-  await cleanupSession(sessionId);
-
   if (triggerEvaluation) {
-    // Process the session: create conversation, run evaluation, save results
-    // This runs synchronously to ensure we have the conversation ID to return
     const result = await processCompletedSession(sessionId);
     console.log(
       `[Orchestrator] Session processed - Score: ${result.overallScore}, Pass: ${result.passFail}`
     );
+
+    // Wait for agents to save recordings to Cloudinary before killing them
+    console.log(`[Orchestrator] Waiting for agents to upload recordings...`);
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
+
+    await cleanupSession(sessionId);
     return { conversationId: result.conversationId };
   } else {
-    // Just mark as completed without evaluation
     const result = await processFailedSession(sessionId, "skipped_evaluation");
+    await new Promise((resolve) => setTimeout(resolve, 15_000));
+    await cleanupSession(sessionId);
     return { conversationId: result.conversationId };
   }
 }
@@ -119,10 +121,12 @@ export async function failVoiceTest(
   error: string
 ): Promise<{ conversationId: string }> {
   await updateSessionStatus(sessionId, "failed", error);
+  const result = await processFailedSession(sessionId, error);
+
+  // Wait for agents to save recordings before killing
+  await new Promise((resolve) => setTimeout(resolve, 15_000));
   await cleanupSession(sessionId);
 
-  // Create a failed conversation record
-  const result = await processFailedSession(sessionId, error);
   return result;
 }
 

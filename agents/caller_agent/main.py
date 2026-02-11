@@ -367,13 +367,17 @@ async def run_caller_agent_in_room(
     # Background task: feed audio frames from LiveKit to VAD
     # Also collects all received audio for full conversation recording
     async def feed_vad():
-        async for frame_event in audio_stream:
-            frame = frame_event.frame
-            agent.conversation_audio.append(bytes(frame.data))
-            vad_stream.push_frame(frame)
-            if shutdown_event.is_set():
-                break
-        vad_stream.end_input()
+        try:
+            async for frame_event in audio_stream:
+                frame = frame_event.frame
+                agent.conversation_audio.append(bytes(frame.data))
+                vad_stream.push_frame(frame)
+                if shutdown_event.is_set():
+                    break
+        except Exception as e:
+            print(f"[CallerAgent] Audio stream ended: {e}")
+        finally:
+            vad_stream.end_input()
 
     feed_task = asyncio.create_task(feed_vad())
 

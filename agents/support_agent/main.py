@@ -331,11 +331,15 @@ async def run_responder_agent_in_room(
 
     # Background task: feed audio frames from LiveKit to VAD
     async def feed_vad():
-        async for frame_event in audio_stream:
-            frame = frame_event.frame
-            conversation_audio.append(bytes(frame.data))
-            vad_stream.push_frame(frame)
-        vad_stream.end_input()
+        try:
+            async for frame_event in audio_stream:
+                frame = frame_event.frame
+                conversation_audio.append(bytes(frame.data))
+                vad_stream.push_frame(frame)
+        except Exception as e:
+            print(f"[ResponderAgent] Audio stream ended: {e}")
+        finally:
+            vad_stream.end_input()
 
     feed_task = asyncio.create_task(feed_vad())
 
