@@ -61,5 +61,6 @@ agents/**/SPRINT_*.md
 
 .agents
 
-/venv/*
+# Python virtual environments
+/venv/
 **/venv/
