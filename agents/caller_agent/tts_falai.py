@@ -76,6 +76,9 @@ class FalAITTS:
         # Set the API key for fal_client
         os.environ["FAL_KEY"] = self.api_key
 
+        # Track sample rate reported by the API (updated on each stream() call)
+        self.last_sample_rate: int = 16000
+
         print(f"[TTS] Using {self.model} ({self.model_config['type']} engine)")
 
     def _build_freya_arguments(self, text: str) -> dict:
@@ -229,13 +232,15 @@ class FalAITTS:
                                         audio_b64 = event_data["audio"]
                                         audio_bytes = base64.b64decode(audio_b64)
                                         audio_chunks.append(audio_bytes)
+                                    if "sample_rate" in event_data:
+                                        self.last_sample_rate = int(event_data["sample_rate"])
                                 except json.JSONDecodeError:
                                     continue
 
                     if audio_chunks:
                         # Combine all chunks into one audio file
                         combined_audio = b"".join(audio_chunks)
-                        print(f"[TTS] Got {len(audio_chunks)} SSE chunks, total {len(combined_audio)} bytes")
+                        print(f"[TTS] Got {len(audio_chunks)} SSE chunks, total {len(combined_audio)} bytes, sample_rate={self.last_sample_rate}")
                         yield combined_audio
                     else:
                         raise Exception("No audio data in SSE response")
