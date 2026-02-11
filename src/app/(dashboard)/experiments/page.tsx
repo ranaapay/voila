@@ -4,6 +4,8 @@ import { ExperimentCard } from "@/components/experiments/experiment-card";
 import { getExperiments } from "./actions";
 import { Plus } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function ExperimentsPage() {
   const experiments = await getExperiments();
 

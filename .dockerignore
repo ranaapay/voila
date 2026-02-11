@@ -6,3 +6,6 @@ agents
 .env*
 debug_audio
 sdk
+*.db
+*.db-journal
+*.db-wal

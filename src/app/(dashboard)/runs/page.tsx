@@ -4,6 +4,8 @@ import { RunCard } from "@/components/runs/run-card";
 import { getTestRuns } from "./actions";
 import { Plus } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function RunsPage() {
   const runs = await getTestRuns();
 

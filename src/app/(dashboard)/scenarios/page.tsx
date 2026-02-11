@@ -6,6 +6,8 @@ import { getScenarios } from "./actions";
 import { getAgents } from "../agents/actions";
 import { Plus } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function ScenariosPage() {
   const scenarios = await getScenarios();
   const agents = await getAgents();

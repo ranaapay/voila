@@ -1,6 +1,8 @@
 import { getMetrics } from "./actions";
 import { MetricsList } from "./metrics-list";
 
+export const dynamic = "force-dynamic";
+
 export default async function MetricsPage() {
   const metrics = await getMetrics();
 

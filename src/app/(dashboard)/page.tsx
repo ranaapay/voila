@@ -1,3 +1,5 @@
+export const dynamic = "force-dynamic";
+
 import Link from "next/link";
 import { db } from "@/db";
 import { agents, scenarios, testRuns, evaluations } from "@/db/schema";

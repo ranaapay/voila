@@ -14,6 +14,8 @@ import { getAgents } from "../../agents/actions";
 import { getScenarios } from "../../scenarios/actions";
 import { createTestRun } from "../actions";
 
+export const dynamic = "force-dynamic";
+
 export default async function NewRunPage() {
   const agents = await getAgents();
   const scenarios = await getScenarios();

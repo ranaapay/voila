@@ -6,6 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { RunSelector } from "@/components/experiments/run-selector";
 import { getCompletedRuns, createExperiment } from "../actions";
 
+export const dynamic = "force-dynamic";
+
 export default async function NewExperimentPage() {
   const completedRuns = await getCompletedRuns();
 
