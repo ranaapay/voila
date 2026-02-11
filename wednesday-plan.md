@@ -3,8 +3,9 @@
 > **Last Updated:** 2026-02-11 (after PR #2 merge)
 >
 > **Status Summary:**
-> - ✅ **DONE:** Turkish language, Sample rate (48kHz), Freya STT migration
+> - ✅ **DONE:** Turkish language, Live audio (48kHz), Freya STT migration
 > - ⚠️ **NEEDS FIX:** VAD thresholds misaligned (caller=15/300ms, support=25/500ms)
+> - 🔴 **BROKEN:** Saved audio (Cloudinary) is high-pitched/fast - sample rate mismatch when saving
 > - 🔴 **TODO:** Worker pool, Silero VAD, Telemetry, Voila Score
 
 ## Executive Summary
@@ -41,7 +42,7 @@ This means ALL conversations must be in Turkish.
 
 1. [Problem 1: 30-Second Startup Delay](#problem-1-30-second-startup-delay)
 2. [Problem 2: Agents Talk Over Each Other](#problem-2-agents-talk-over-each-other)
-3. [~~Problem 3: High-Pitched Fast Audio~~](#problem-3-high-pitched-fast-audio) ✅ FIXED
+3. [Problem 3: High-Pitched Fast Audio](#problem-3-high-pitched-fast-audio) ⚠️ Live audio FIXED, Saved audio BROKEN
 4. [Problem 4: No Data Collection](#problem-4-no-data-collection)
 5. [Voila Score - Golden Metric](#voila-score---golden-metric)
 6. [Implementation Order](#implementation-order)
@@ -973,26 +974,107 @@ elif vad_event.type == VADEventType.END_OF_SPEECH:
 
 ## Problem 3: High-Pitched Fast Audio
 
-> ✅ **STATUS: FIXED in PR #2**
+> ⚠️ **STATUS: PARTIALLY FIXED**
 >
-> The team chose to standardize on **48kHz** (LiveKit default) instead of 24kHz.
-> TTS outputs at 24kHz and is resampled to 48kHz before publishing.
+> **Live audio: ✅ FIXED** - 48kHz AudioSource, TTS resampled before publishing
+> **Saved audio: 🔴 BROKEN** - Cloudinary uploads are high-pitched/fast
 
-### What Was Happening
+### Part A: Live Audio (FIXED)
 
-The audio sounded like chipmunks - high pitched and speaking way too fast.
-
-### Root Cause (Was)
-
-Sample rate mismatch - audio recorded at 24kHz was being interpreted as 48kHz.
-
-### The Fix (Applied)
-
-Both agents now use 48kHz AudioSource:
+The live conversation sounds correct now. Both agents use 48kHz AudioSource:
 - `agents/caller_agent/main.py:314`: `rtc.AudioSource(sample_rate=48000, num_channels=1)`
 - `agents/support_agent/main.py:272`: `rtc.AudioSource(sample_rate=48000, num_channels=1)`
 
-TTS audio (24kHz) is resampled to 48kHz before publishing.
+TTS audio (24kHz) is resampled to 48kHz before publishing to LiveKit.
+
+### Part B: Saved Audio (BROKEN)
+
+**Symptom:** Audio files saved to Cloudinary play back high-pitched and too fast.
+
+**High-pitched + fast = audio was recorded at lower rate but saved as higher rate**
+
+Example: If Freya TTS outputs 16kHz audio but we save it as 24kHz, it plays 1.5x speed.
+
+### Root Cause: Sample Rate Lost When Saving
+
+**Location:** `agents/caller_agent/main.py`
+
+**Step 1 - Collecting TTS audio (lines 646-651):**
+```python
+# Collect audio for session-wide recording
+if all_audio:
+    raw_audio = b"".join(all_audio)
+    # Strip WAV header if present (we'll add one header at the end)
+    if raw_audio[:4] == b"RIFF":
+        raw_audio = raw_audio[44:]  # BUG: Loses sample rate info!
+    agent.session_audio.append(raw_audio)
+```
+
+**Step 2 - Saving to Cloudinary (lines 441-446):**
+```python
+with wave.open(wav_buffer, "wb") as wav_file:
+    wav_file.setnchannels(1)
+    wav_file.setsampwidth(2)  # 16-bit
+    wav_file.setframerate(24000)  # BUG: Hardcoded assumption!
+    wav_file.writeframes(combined_pcm)
+```
+
+**Same bug in `agents/caller_agent/cloudinary_upload.py:141`:**
+```python
+wav_file.setframerate(24000)  # Also hardcoded!
+```
+
+**The problem:**
+1. Freya TTS may return audio at a sample rate OTHER than 24kHz (possibly 22050Hz, 16000Hz, or 48000Hz)
+2. We strip the WAV header (which contains the actual sample rate) when collecting
+3. We hardcode 24kHz when creating the final WAV file
+4. Result: Audio plays at wrong speed
+
+### Solution: Preserve Sample Rate from TTS
+
+**Option A (Quick fix):** Read actual sample rate from Freya TTS WAV header before stripping
+
+**Option B (Better):** Store sample rate alongside audio chunks, use it when saving
+
+**Key changes needed:**
+
+1. **`agents/caller_agent/main.py` - Preserve sample rate (around line 647):**
+```python
+# In speak() function, extract sample rate before stripping header
+tts_sample_rate = 24000  # Default fallback
+if all_audio:
+    raw_audio = b"".join(all_audio)
+    if raw_audio[:4] == b"RIFF":
+        # Read sample rate from WAV header before stripping
+        import struct
+        tts_sample_rate = struct.unpack('<I', raw_audio[24:28])[0]
+        print(f"[CallerAgent] TTS actual sample rate: {tts_sample_rate}")
+        raw_audio = raw_audio[44:]  # Now safe to strip
+    agent.session_audio.append(raw_audio)
+    agent.tts_sample_rate = tts_sample_rate  # Store for later
+```
+
+2. **When saving (lines 441-446):**
+```python
+# Use actual TTS sample rate instead of hardcoded 24000
+actual_rate = getattr(agent, 'tts_sample_rate', 24000)
+wav_file.setframerate(actual_rate)
+duration_secs = len(combined_pcm) / (actual_rate * 2)  # Fix duration calc too
+```
+
+3. **Update cloudinary_upload.py to accept sample_rate parameter:**
+```python
+async def upload_session_recording(
+    session_id: str,
+    audio_chunks: list[bytes],
+    role: str = "caller",
+    sample_rate: int = 24000,  # Add parameter
+) -> Optional[dict]:
+    ...
+    wav_file.setframerate(sample_rate)  # Use parameter
+```
+
+**Expected result:** Saved audio plays back at correct speed and pitch
 
 ### Additional: Create Constants File (Still Needed)
 
@@ -1430,10 +1512,14 @@ VoilaScore =
 
 ## Implementation Order (Updated)
 
-> ✅ Phase 1 (Turkish + Sample Rate) is **DONE** in PR #1 and PR #2
+> ⚠️ Phase 1 (Turkish + Sample Rate): Live audio DONE, **Saved audio BROKEN**
 
 ```
-Day 1: Quick Fixes + Turn-Taking
+Day 1: Quick Fixes + Turn-Taking + Audio Save
+├── Fix saved audio sample rate bug (30 min) ← NEW, HIGH PRIORITY
+│   ├── agents/caller_agent/main.py:647 → Read sample rate before stripping WAV header
+│   ├── agents/caller_agent/main.py:445 → Use actual sample rate when saving
+│   └── agents/caller_agent/cloudinary_upload.py:141 → Accept sample_rate parameter
 ├── Fix silence threshold mismatch (15 min)
 │   └── agents/caller_agent/main.py:232 → SILENCE_THRESHOLD = 25
 ├── Create agents/shared/ directory (30 min)
@@ -1443,7 +1529,7 @@ Day 1: Quick Fixes + Turn-Taking
 │   └── Replace energy-based VAD in both agents
 ├── Create TurnManager class (2 hours)
 │   └── agents/shared/turn_manager.py
-└── Test: Verify no overlapping speech
+└── Test: Verify no overlapping speech, saved audio plays correctly
 
 Day 2-3: Startup Time (Worker Pool)
 ├── Convert caller_agent to worker pattern (4 hours)
@@ -1483,6 +1569,9 @@ Day 4: Telemetry + Voila Score
 ### Remaining Changes
 | File | Day | Changes |
 |------|-----|---------|
+| `agents/caller_agent/main.py:647` | 1 | **HIGH PRIORITY** Read sample rate from WAV header before stripping |
+| `agents/caller_agent/main.py:445` | 1 | Use actual TTS sample rate when saving (not hardcoded 24000) |
+| `agents/caller_agent/cloudinary_upload.py:141` | 1 | Accept sample_rate param (not hardcoded 24000) |
 | `agents/caller_agent/main.py:232` | 1 | Change SILENCE_THRESHOLD 15→25 |
 | `agents/caller_agent/main.py` | 1 | Replace energy VAD with Silero |
 | `agents/support_agent/main.py` | 1 | Add Silero VAD import + use |
@@ -1508,11 +1597,15 @@ Day 4: Telemetry + Voila Score
 ## Verification Checklist
 
 ### Already Working ✅
-- [x] **Audio Quality**: 48kHz standardized, TTS resamples correctly
+- [x] **Live Audio Quality**: 48kHz standardized, TTS resamples correctly for playback
 - [x] **Turkish**: STT uses `language: "tr"`, prompts in Turkish
 - [x] **Dual Agents**: Caller + Support spawn and communicate
 
+### Known Broken 🔴
+- [ ] **Saved Audio**: Cloudinary uploads play high-pitched/fast (sample rate mismatch)
+
 ### Needs Testing After Changes
+- [ ] **Saved Audio Fix**: Download from Cloudinary, verify normal pitch/speed
 - [ ] **Turn-Taking**: Watch live conversation, no overlapping speech
 - [ ] **Startup Time**: Measure time from request to first speech (<3s)
 - [ ] **Telemetry**: Check `voice_telemetry` table has data
@@ -1526,3 +1619,4 @@ Day 4: Telemetry + Voila Score
 - `agents/shared/` directory does NOT exist yet - support_agent imports from caller_agent directly
 - Caller agent imports `silero` (line 37) but doesn't use it
 - All LLM judge prompts need to be in Turkish for evaluating Turkish conversations
+- **Audio save bug:** WAV headers stripped at line 650 loses sample rate; hardcoded 24kHz at lines 445 and cloudinary_upload.py:141 causes wrong playback if TTS uses different rate
