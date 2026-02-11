@@ -216,12 +216,12 @@ export async function monitorBothAgents(
       userAgent: {
         connected: !!userAgent,
         identity: userAgent?.identity,
-        state: userAgent?.state,
+        state: userAgent?.state !== undefined ? String(userAgent.state) : undefined,
       },
       callerAgent: {
         connected: !!callerAgent,
         identity: callerAgent?.identity,
-        state: callerAgent?.state,
+        state: callerAgent?.state !== undefined ? String(callerAgent.state) : undefined,
       },
       bothReady: !!userAgent && !!callerAgent,
       timestamp: new Date(),

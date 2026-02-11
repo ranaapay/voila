@@ -14,7 +14,7 @@ import {
 } from "@/lib/livekit/room-manager";
 import { stopEgress } from "@/lib/livekit/egress-client";
 import type { LiveKitSessionStatus } from "@/lib/livekit/types";
-import { spawnCallerAgent, killCallerAgent, spawnSupportAgent, killSupportAgent } from "./caller-agent-spawner";
+import { spawnCallerAgent, killCallerAgent, spawnSupportAgent, killSupportAgent, getSpawnMode } from "./caller-agent-spawner";
 
 export interface CreateSessionParams {
   testRunId: string;
@@ -129,7 +129,10 @@ export async function createSession(
   console.log(`[SessionManager] Responder agent spawned: ${responderSpawnResult.processId}`);
 
   // Small delay to let responder agent connect first
-  await new Promise((resolve) => setTimeout(resolve, 1000));
+  // Worker mode: agents are already running, dispatch is instant - shorter delay
+  const spawnMode = getSpawnMode();
+  const delayMs = spawnMode === "worker" ? 200 : 1000;
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
 
   // Spawn CALLER agent (Voila test caller - scenario-based)
   console.log(`[SessionManager] Spawning caller agent for session ${sessionId}`);

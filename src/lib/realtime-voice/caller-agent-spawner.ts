@@ -2,10 +2,11 @@ import { spawn, ChildProcess } from "child_process";
 import { exec } from "child_process";
 import { promisify } from "util";
 import path from "path";
+import { dispatchAgentToRoom, type DispatchResult } from "../livekit/room-manager";
 
 const execAsync = promisify(exec);
 
-export type SpawnMode = "local" | "docker" | "lambda";
+export type SpawnMode = "local" | "docker" | "lambda" | "worker";
 
 export interface SpawnParams {
   sessionId: string;
@@ -81,10 +82,54 @@ export async function spawnCallerAgent(
       return spawnLocalAgent(params);
     case "docker":
       return spawnDockerAgent(params);
+    case "worker":
+      return dispatchWorkerAgent(params.roomName, "voila-caller", params.sessionId);
     case "lambda":
       throw new Error("Lambda spawn mode not yet implemented");
     default:
       throw new Error(`Unsupported spawn mode: ${mode}`);
+  }
+}
+
+/**
+ * Dispatch agent via LiveKit Agent Dispatch (worker mode)
+ * Workers are long-running processes that register with LiveKit and receive dispatched jobs.
+ */
+async function dispatchWorkerAgent(
+  roomName: string,
+  agentName: string,
+  sessionId: string
+): Promise<SpawnResult> {
+  console.log(`[WorkerDispatch] Dispatching ${agentName} to room ${roomName}`);
+
+  const result: DispatchResult = await dispatchAgentToRoom(roomName, agentName, {
+    sessionId,
+    dispatchedAt: new Date().toISOString(),
+  });
+
+  if (result.dispatched) {
+    // Track dispatch for worker mode (string ID, not a process)
+    const dispatchId = `worker-${agentName}-${sessionId}`;
+    activeProcesses.set(sessionId, dispatchId);
+
+    return {
+      processId: result.dispatchId || dispatchId,
+      spawned: true,
+      error: null,
+      cleanup: async () => {
+        // In worker mode, LiveKit handles agent lifecycle
+        // No process to kill - just remove from tracking
+        activeProcesses.delete(sessionId);
+        console.log(`[WorkerDispatch] Cleaned up dispatch tracking for ${sessionId}`);
+      },
+    };
+  } else {
+    return {
+      processId: "none",
+      spawned: false,
+      error: result.error || `Failed to dispatch ${agentName}`,
+      cleanup: async () => {},
+    };
   }
 }
 
@@ -302,12 +347,18 @@ export async function killCallerAgent(sessionId: string): Promise<void> {
   }
 
   if (typeof process === "string") {
-    // Docker container
-    try {
-      await execAsync(`docker stop ${process}`);
-      await execAsync(`docker rm ${process}`);
-    } catch (error) {
-      console.error(`[CallerAgentSpawner] Failed to kill Docker container:`, error);
+    // Worker dispatch or Docker container
+    if (process.startsWith("worker-")) {
+      // Worker mode: LiveKit handles lifecycle, just clean up tracking
+      console.log(`[CallerAgentSpawner] Worker mode - removing dispatch tracking for ${sessionId}`);
+    } else {
+      // Docker container
+      try {
+        await execAsync(`docker stop ${process}`);
+        await execAsync(`docker rm ${process}`);
+      } catch (error) {
+        console.error(`[CallerAgentSpawner] Failed to kill Docker container:`, error);
+      }
     }
   } else {
     // Local process
@@ -354,6 +405,14 @@ export async function cleanupAllAgents(): Promise<void> {
 export async function spawnSupportAgent(
   params: SupportAgentSpawnParams
 ): Promise<SpawnResult> {
+  const mode = getSpawnMode();
+
+  // Worker mode: dispatch via LiveKit instead of spawning a process
+  if (mode === "worker") {
+    return dispatchWorkerAgent(params.roomName, "voila-support", params.sessionId);
+  }
+
+  // Local mode: spawn a Python process
   const agentPath = getSupportAgentPath();
   const pythonPath = getSupportAgentPythonPath();
   const supportSessionId = `support-${params.sessionId}`;
@@ -497,6 +556,19 @@ export async function spawnSupportAgent(
  * Kill a support agent by session ID
  */
 export async function killSupportAgent(sessionId: string): Promise<void> {
+  const mode = getSpawnMode();
+
+  // Worker mode: LiveKit handles agent lifecycle
+  if (mode === "worker") {
+    const dispatchId = activeProcesses.get(sessionId);
+    if (dispatchId && typeof dispatchId === "string" && dispatchId.startsWith("worker-")) {
+      console.log(`[ResponderAgentSpawner] Worker mode - removing dispatch tracking for ${sessionId}`);
+      activeProcesses.delete(sessionId);
+    }
+    return;
+  }
+
+  // Local mode
   const supportSessionId = `support-${sessionId}`;
   const process = activeProcesses.get(supportSessionId);
   if (!process) {

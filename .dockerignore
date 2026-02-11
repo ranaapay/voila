@@ -1,0 +1,8 @@
+node_modules
+.next
+.git
+agents
+*.md
+.env*
+debug_audio
+sdk

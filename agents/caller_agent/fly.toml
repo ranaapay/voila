@@ -1,0 +1,26 @@
+# Voila Caller Agent Worker - Fly.io Configuration
+app = "voila-caller-worker"
+primary_region = "ams"
+
+[build]
+
+[env]
+  PYTHONUNBUFFERED = "1"
+  PYTHONDONTWRITEBYTECODE = "1"
+
+# LiveKit Agents SDK workers connect outbound to LiveKit
+[processes]
+  app = "python main.py start"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 2
+
+# Configure machine to restart on exit and stay running
+[[restart]]
+  policy = "always"
+  max_retries = 10
+
+[deploy]
+  strategy = "immediate"

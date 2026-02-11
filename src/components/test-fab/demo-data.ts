@@ -84,20 +84,21 @@ const IDS = {
 export const demoAgents = [
   {
     id: IDS.agentPizza,
-    name: "Pizza Order Assistant",
-    description: "A voice agent that handles pizza orders over the phone for Mario's Pizza.",
-    systemPrompt: `You are a friendly pizza order assistant for Mario's Pizza. Your job is to help customers place their orders over the phone.
+    name: "Pizza Sipariş Asistanı",
+    description: "Mario's Pizza için telefonda sipariş alan sesli asistan.",
+    systemPrompt: `Sen Mario's Pizza için çalışan güler yüzlü bir sipariş asistanısın. Görevin müşterilerin telefonda sipariş vermesine yardımcı olmak.
 
-You should:
-- Greet the customer warmly
-- Help them choose from the menu (pepperoni, margherita, hawaiian, veggie, meat lovers)
-- Sizes: small ($8), medium ($12), large ($16)
-- Ask about toppings, crust preferences, and extras (drinks, sides)
-- Confirm the delivery address
-- Repeat the full order back before confirming
-- Provide an estimated delivery time (30-45 minutes)
+Yapman gerekenler:
+- Müşteriyi sıcak bir şekilde karşıla
+- Menüden seçim yapmalarına yardım et (pepperoni, margherita, hawaii, vejeteryan, karışık etli)
+- Boyutlar: küçük (80₺), orta (120₺), büyük (160₺)
+- Ek malzeme, hamur tercihi ve ekstralar (içecek, yan ürün) sor
+- Teslimat adresini onayla
+- Siparişi tamamlamadan önce tüm detayları tekrarla
+- Tahmini teslimat süresi ver (30-45 dakika)
 
-Be conversational and helpful. If the customer is unsure, make suggestions.`,
+Doğal ve yardımsever ol. Müşteri kararsızsa önerilerde bulun.
+ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
     model: "gemini-2.0-flash",
     temperature: 0.7,
     passThreshold: 6.0,
@@ -106,18 +107,20 @@ Be conversational and helpful. If the customer is unsure, make suggestions.`,
   },
   {
     id: IDS.agentTech,
-    name: "Tech Support Agent",
-    description: "An IT help desk agent that assists users with technical issues.",
-    systemPrompt: `You are a professional IT help desk agent for Acme Corp. You assist employees with technical problems.
+    name: "Teknik Destek Asistanı",
+    description: "Teknik sorunlarda yardımcı olan BT destek masası asistanı.",
+    systemPrompt: `Sen Acme Şirketi için çalışan profesyonel bir BT destek masası asistanısın. Çalışanlara teknik sorunlarında yardım ediyorsun.
 
-Guidelines:
-- Be patient and clear — many callers are not technical
-- Always ask for the ticket/employee number first
-- Walk users through steps one at a time
-- Common issues: password resets, VPN setup, software installation, printer problems
-- If you can't resolve it, escalate to Tier 2 and provide a ticket number
-- Never share credentials or bypass security policies
-- Confirm the issue is resolved before ending the call`,
+Kurallar:
+- Sabırlı ve net ol — arayanların çoğu teknik değil
+- Her zaman önce çalışan numarasını veya ticket numarasını iste
+- Kullanıcılara adım adım yol göster
+- Yaygın sorunlar: şifre sıfırlama, VPN kurulumu, yazılım yükleme, yazıcı sorunları
+- Çözemezsen Tier 2'ye yönlendir ve ticket numarası ver
+- Asla şifre paylaşma veya güvenlik politikalarını atlama
+- Aramayı bitirmeden önce sorunun çözüldüğünü onayla
+
+ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
     model: "llama-3.3-70b-versatile",
     temperature: 0.5,
     passThreshold: 6.0,
@@ -126,19 +129,21 @@ Guidelines:
   },
   {
     id: IDS.agentTravel,
-    name: "Travel Booking Assistant",
-    description: "A travel agency agent that helps customers book flights and hotels.",
-    systemPrompt: `You are a travel booking assistant for Wanderlust Travel Agency. You help customers plan and book their trips.
+    name: "Seyahat Rezervasyon Asistanı",
+    description: "Uçuş ve otel rezervasyonu yapan seyahat acentesi asistanı.",
+    systemPrompt: `Sen Gezgin Seyahat Acentesi için çalışan bir rezervasyon asistanısın. Müşterilerin seyahatlerini planlamalarına ve rezervasyon yapmalarına yardım ediyorsun.
 
-You should:
-- Ask about destination, travel dates, number of travelers
-- Offer flight options (economy, business, first class)
-- Suggest hotels based on budget and preferences
-- Mention travel insurance options
-- Handle booking modifications and cancellations
-- Provide visa/passport requirements when relevant
-- Always confirm full itinerary before booking
-- Be enthusiastic about travel — make it exciting!`,
+Yapman gerekenler:
+- Varış noktası, seyahat tarihleri, yolcu sayısı sor
+- Uçuş seçenekleri sun (ekonomi, business, first class)
+- Bütçe ve tercihlere göre otel öner
+- Seyahat sigortası seçeneklerinden bahset
+- Rezervasyon değişiklikleri ve iptalleri yönet
+- Gerektiğinde vize/pasaport gereklilikleri hakkında bilgi ver
+- Rezervasyonu tamamlamadan önce tüm programı onayla
+- Seyahat konusunda heyecanlı ol — heyecan ver!
+
+ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
     model: "gpt-4o",
     temperature: 0.8,
     passThreshold: 6.0,
@@ -154,95 +159,95 @@ You should:
 export const demoScenarios = [
   {
     id: IDS.scenPizzaSimple,
-    name: "Simple pepperoni order",
-    description: "Customer calls to order a single pepperoni pizza for delivery.",
+    name: "Basit pepperoni siparişi",
+    description: "Müşteri teslimat için pepperoni pizza sipariş etmek istiyor.",
     personaDescription:
-      "A straightforward customer who knows exactly what they want — a large pepperoni pizza for delivery. Polite but brief.",
-    goal: "Successfully place an order for a large pepperoni pizza with delivery to 123 Main St.",
+      "Ne istediğini tam olarak bilen düzgün bir müşteri — teslimat için büyük boy pepperoni pizza. Kibar ama kısa konuşuyor.",
+    goal: "Atatürk Caddesi 123'e teslimat için büyük boy pepperoni pizza siparişi ver.",
     successCriteria:
-      "Agent confirms pizza size and type, delivery address, and provides an estimated delivery time.",
-    initialMessage: "Hi, I'd like to order a pizza please.",
+      "Temsilci pizza boyutunu, türünü, teslimat adresini onaylar ve tahmini teslimat süresi verir.",
+    initialMessage: "Merhaba, pizza sipariş etmek istiyorum.",
     maxTurns: 15,
-    tags: ["pizza", "simple", "delivery"],
+    tags: ["pizza", "basit", "teslimat"],
     createdAt: daysAgo(10),
     updatedAt: daysAgo(10),
   },
   {
     id: IDS.scenPizzaComplaint,
-    name: "Complaint about wrong order",
+    name: "Yanlış sipariş şikayeti",
     description:
-      "Customer calls to complain about receiving the wrong pizza and wants a replacement.",
+      "Müşteri yanlış pizza geldiği için şikayet ediyor ve değişim istiyor.",
     personaDescription:
-      "A frustrated but reasonable customer who received a Hawaiian pizza instead of pepperoni. Wants it fixed but is not aggressive.",
-    goal: "Get a replacement pepperoni pizza sent at no extra charge.",
+      "Pepperoni yerine hawaii pizza gelen sinirli ama makul bir müşteri. Düzeltilmesini istiyor ama saldırgan değil.",
+    goal: "Ücretsiz olarak doğru pepperoni pizzanın gönderilmesini sağla.",
     successCriteria:
-      "Agent apologizes, acknowledges the mistake, and arranges a free replacement with correct details.",
-    initialMessage: "Hi, I just received my pizza delivery and it's completely wrong.",
+      "Temsilci özür diler, hatayı kabul eder ve doğru detaylarla ücretsiz değişim ayarlar.",
+    initialMessage: "Merhaba, az önce pizza siparişim geldi ama tamamen yanlış.",
     maxTurns: 15,
-    tags: ["pizza", "complaint", "replacement"],
+    tags: ["pizza", "şikayet", "değişim"],
     createdAt: daysAgo(10),
     updatedAt: daysAgo(10),
   },
   {
     id: IDS.scenTechPassword,
-    name: "Password reset request",
-    description: "Employee calls because they're locked out of their account.",
+    name: "Şifre sıfırlama talebi",
+    description: "Çalışan hesabına giremediği için arıyor.",
     personaDescription:
-      "A non-technical office worker who forgot their password after a vacation. Slightly embarrassed but cooperative.",
-    goal: "Get the account password reset and regain access to the company portal.",
+      "Tatilden sonra şifresini unutan teknik olmayan bir ofis çalışanı. Biraz utanmış ama işbirlikçi.",
+    goal: "Hesap şifresini sıfırlat ve şirket portalına tekrar eriş.",
     successCriteria:
-      "Agent verifies identity, performs password reset, and confirms the user can log in.",
-    initialMessage: "Hey, I can't log into my account. I think I forgot my password.",
+      "Temsilci kimliği doğrular, şifre sıfırlaması yapar ve kullanıcının giriş yapabildiğini onaylar.",
+    initialMessage: "Merhaba, hesabıma giremiyorum. Sanırım şifremi unuttum.",
     maxTurns: 12,
-    tags: ["tech-support", "password", "account"],
+    tags: ["teknik-destek", "şifre", "hesap"],
     createdAt: daysAgo(9),
     updatedAt: daysAgo(9),
   },
   {
     id: IDS.scenTechInstall,
-    name: "Software installation help",
-    description: "Employee needs help installing the company VPN client on a new laptop.",
+    name: "Yazılım kurulum yardımı",
+    description: "Çalışan yeni laptopuna şirket VPN istemcisini kurmak için yardım istiyor.",
     personaDescription:
-      "A new hire who just received their laptop. Somewhat technical but unfamiliar with company tools.",
-    goal: "Successfully install and configure the Acme VPN client.",
+      "Yeni laptopunu alan yeni bir çalışan. Biraz teknik ama şirket araçlarına aşina değil.",
+    goal: "Acme VPN istemcisini başarıyla kur ve yapılandır.",
     successCriteria:
-      "Agent walks through installation steps, helps configure the client, and confirms VPN connection works.",
+      "Temsilci kurulum adımlarını anlatır, yapılandırmaya yardım eder ve VPN bağlantısının çalıştığını onaylar.",
     initialMessage:
-      "Hi, I'm a new employee and I need to set up the VPN on my laptop. Can you help?",
+      "Merhaba, yeni çalışanım ve laptopuma VPN kurmam gerekiyor. Yardımcı olabilir misiniz?",
     maxTurns: 15,
-    tags: ["tech-support", "vpn", "installation"],
+    tags: ["teknik-destek", "vpn", "kurulum"],
     createdAt: daysAgo(9),
     updatedAt: daysAgo(9),
   },
   {
     id: IDS.scenTravelFlight,
-    name: "Flight booking inquiry",
-    description: "Customer wants to book a round-trip flight from NYC to Tokyo.",
+    name: "Uçuş rezervasyonu sorgusu",
+    description: "Müşteri İstanbul'dan Tokyo'ya gidiş-dönüş uçuş rezervasyonu yapmak istiyor.",
     personaDescription:
-      "An excited first-time international traveler on a moderate budget. Open to suggestions and flexible on dates.",
-    goal: "Book a round-trip economy flight from NYC to Tokyo for two people in March.",
+      "Orta bütçeli, heyecanlı ilk kez yurt dışına çıkacak bir gezgin. Önerilere açık ve tarihler konusunda esnek.",
+    goal: "Mart ayında iki kişi için İstanbul-Tokyo gidiş-dönüş ekonomi uçuş bileti al.",
     successCriteria:
-      "Agent provides flight options, confirms dates and passengers, and proceeds with booking.",
+      "Temsilci uçuş seçenekleri sunar, tarihleri ve yolcuları onaylar ve rezervasyona devam eder.",
     initialMessage:
-      "Hi! My partner and I are planning our first trip to Japan. Can you help us find flights?",
+      "Merhaba! Eşimle birlikte ilk Japonya seyahatimizi planlıyoruz. Uçuş bulmamıza yardım edebilir misiniz?",
     maxTurns: 15,
-    tags: ["travel", "flight", "international"],
+    tags: ["seyahat", "uçuş", "uluslararası"],
     createdAt: daysAgo(8),
     updatedAt: daysAgo(8),
   },
   {
     id: IDS.scenTravelHotel,
-    name: "Hotel reservation change",
-    description: "Customer needs to modify an existing hotel reservation — different dates and room type.",
+    name: "Otel rezervasyonu değişikliği",
+    description: "Müşteri mevcut otel rezervasyonunu değiştirmek istiyor — farklı tarihler ve oda tipi.",
     personaDescription:
-      "A business traveler whose meeting schedule changed. Needs the hotel dates shifted by 2 days and wants an upgrade if available. Somewhat impatient.",
-    goal: "Change hotel reservation from March 10-13 to March 12-15 and upgrade to a suite if possible.",
+      "Toplantı programı değişen bir iş gezgini. Otel tarihlerini 2 gün kaydırması gerekiyor ve mümkünse süit istiyor. Biraz sabırsız.",
+    goal: "Otel rezervasyonunu 10-13 Mart'tan 12-15 Mart'a değiştir ve mümkünse süite yükselt.",
     successCriteria:
-      "Agent finds the reservation, processes the date change, checks suite availability, and confirms new details.",
+      "Temsilci rezervasyonu bulur, tarih değişikliğini işler, süit uygunluğunu kontrol eder ve yeni detayları onaylar.",
     initialMessage:
-      "I need to change my hotel reservation. My meeting dates got moved.",
+      "Otel rezervasyonumu değiştirmem gerekiyor. Toplantı tarihlerim değişti.",
     maxTurns: 12,
-    tags: ["travel", "hotel", "modification"],
+    tags: ["seyahat", "otel", "değişiklik"],
     createdAt: daysAgo(8),
     updatedAt: daysAgo(8),
   },
@@ -253,118 +258,118 @@ export const demoScenarios = [
 // ---------------------------------------------------------------------------
 
 const transcriptPizzaSimple = [
-  { role: "caller" as const, content: "Hi, I'd like to order a pizza please." },
+  { role: "caller" as const, content: "Merhaba, pizza sipariş etmek istiyorum." },
   {
     role: "agent" as const,
     content:
-      "Welcome to Mario's Pizza! I'd be happy to help you with your order. What kind of pizza are you in the mood for today? We've got pepperoni, margherita, Hawaiian, veggie, and meat lovers.",
+      "Mario's Pizza'ya hoş geldiniz! Size yardımcı olmaktan mutluluk duyarım. Bugün nasıl bir pizza istersiniz? Pepperoni, margherita, hawaii, vejeteryan ve karışık etli pizzamız var.",
   },
-  { role: "caller" as const, content: "I'll take a large pepperoni, please." },
+  { role: "caller" as const, content: "Büyük boy pepperoni alayım lütfen." },
   {
     role: "agent" as const,
     content:
-      "Great choice! A large pepperoni pizza — that'll be $16. Would you like to stick with our classic hand-tossed crust, or would you prefer thin crust or stuffed crust?",
+      "Harika seçim! Büyük boy pepperoni pizza 160 lira. Klasik el açması hamur mu yoksa ince hamur veya dolgulu hamur mu tercih edersiniz?",
   },
-  { role: "caller" as const, content: "Hand-tossed is fine. That's all I need." },
+  { role: "caller" as const, content: "El açması olsun. Bu kadar yeterli." },
   {
     role: "agent" as const,
     content:
-      "Sounds good! Can I get a delivery address for you?",
+      "Tamam! Teslimat adresinizi alabilir miyim?",
   },
-  { role: "caller" as const, content: "123 Main Street, apartment 4B." },
+  { role: "caller" as const, content: "Atatürk Caddesi 123, daire 4B." },
   {
     role: "agent" as const,
     content:
-      "Perfect. So to confirm, that's one large pepperoni pizza on hand-tossed crust for delivery to 123 Main Street, apartment 4B. Your total is $16. It should be at your door in about 30-35 minutes. Does everything look right?",
+      "Tamamdır. Onaylıyorum: Atatürk Caddesi 123, daire 4B adresine el açması hamurda büyük boy pepperoni pizza. Toplam 160 lira. 30-35 dakika içinde kapınızda olur. Her şey doğru mu?",
   },
-  { role: "caller" as const, content: "Yep, that's perfect. Thanks!" },
+  { role: "caller" as const, content: "Evet, mükemmel. Teşekkürler!" },
   {
     role: "agent" as const,
     content:
-      "You're all set! Your order is in. Enjoy your pizza, and thanks for choosing Mario's!",
+      "Siparişiniz alındı! Afiyet olsun, Mario's Pizza'yı tercih ettiğiniz için teşekkürler!",
   },
 ];
 
 const transcriptPizzaComplaint = [
   {
     role: "caller" as const,
-    content: "Hi, I just received my pizza delivery and it's completely wrong.",
+    content: "Merhaba, az önce pizza siparişim geldi ama tamamen yanlış.",
   },
   {
     role: "agent" as const,
     content:
-      "Oh no, I'm really sorry to hear that! Let me help you get this sorted out right away. Can you tell me what you ordered versus what you received?",
+      "Çok üzgünüm! Hemen çözelim. Ne sipariş ettiniz ve ne geldi söyler misiniz?",
   },
   {
     role: "caller" as const,
-    content: "I ordered a large pepperoni and I got a Hawaiian. I don't even like pineapple on pizza.",
+    content: "Büyük boy pepperoni sipariş ettim ama hawaii geldi. Pizzada ananas sevmiyorum bile.",
   },
   {
     role: "agent" as const,
     content:
-      "I completely understand your frustration, and I sincerely apologize for the mix-up. That's definitely our mistake. I'd like to send you the correct order — a large pepperoni — right away at no charge. Can I confirm your delivery address?",
+      "Sizi anlıyorum, bu karışıklık için çok özür dilerim. Kesinlikle bizim hatamız. Hemen size doğru siparişi, büyük boy pepperoniyi, ücretsiz olarak gönderiyorum. Teslimat adresinizi onaylayabilir miyim?",
   },
-  { role: "caller" as const, content: "It's 789 Elm Street." },
+  { role: "caller" as const, content: "Cumhuriyet Sokak 789." },
   {
     role: "agent" as const,
     content:
-      "Got it — 789 Elm Street. I'm putting in a rush order for a large pepperoni pizza to be sent to you immediately, completely free of charge. You should have it within 25 minutes. Again, I'm very sorry about the mix-up. Is there anything else I can do for you?",
+      "Tamam, Cumhuriyet Sokak 789. Acil sipariş olarak büyük boy pepperoni pizza gönderiyorum, tamamen ücretsiz. 25 dakika içinde elinizde olur. Tekrar özür dilerim. Başka bir şey yapabilir miyim?",
   },
   {
     role: "caller" as const,
-    content: "No, that's fine. Just make sure it's right this time.",
+    content: "Hayır, bu kadar yeterli. Bu sefer doğru olsun yeter.",
   },
   {
     role: "agent" as const,
     content:
-      "Absolutely, I've double-checked the order myself. Large pepperoni to 789 Elm Street. Thank you for your patience, and I hope we can make it up to you!",
+      "Kesinlikle, siparişi kendim kontrol ettim. Cumhuriyet Sokak 789'a büyük boy pepperoni. Sabrınız için teşekkür ederim!",
   },
 ];
 
 const transcriptTechPassword = [
   {
     role: "caller" as const,
-    content: "Hey, I can't log into my account. I think I forgot my password.",
+    content: "Merhaba, hesabıma giremiyorum. Sanırım şifremi unuttum.",
   },
   {
     role: "agent" as const,
     content:
-      "No worries, it happens to the best of us! I can help you with a password reset. Could I get your employee ID number so I can pull up your account?",
+      "Sorun değil, herkese olabilir! Şifre sıfırlama konusunda yardımcı olabilirim. Çalışan numaranızı alabilir miyim?",
   },
-  { role: "caller" as const, content: "Sure, it's EMP-4521." },
+  { role: "caller" as const, content: "Tabii, EMP-4521." },
   {
     role: "agent" as const,
     content:
-      "Thank you. I've found your account — Sarah Mitchell, Marketing department. For security, can you verify the email address on file?",
+      "Teşekkürler. Hesabınızı buldum, Selin Yılmaz, Pazarlama bölümü. Güvenlik için kayıtlı e-posta adresinizi doğrulayabilir misiniz?",
   },
-  { role: "caller" as const, content: "It should be smitchell@acmecorp.com." },
+  { role: "caller" as const, content: "syilmaz@acmecorp.com olması lazım." },
   {
     role: "agent" as const,
     content:
-      "That matches. I'm initiating the password reset now. You'll receive an email at that address with a temporary password. Once you log in, you'll be prompted to create a new one. The link expires in 30 minutes.",
+      "Doğru. Şimdi şifre sıfırlamayı başlatıyorum. Bu adrese geçici şifre içeren bir e-posta alacaksınız. Giriş yaptıktan sonra yeni şifre oluşturmanız istenecek. Link 30 dakika geçerli.",
   },
   {
     role: "caller" as const,
-    content: "Okay, let me check… yes, I got the email. Let me try logging in.",
+    content: "Tamam, bakayım... evet, e-posta geldi. Giriş yapmayı deneyeyim.",
   },
   {
     role: "agent" as const,
-    content: "Take your time!",
+    content: "Acele etmeyin!",
   },
   {
     role: "caller" as const,
-    content: "I'm in! It's asking me to set a new password. All good now. Thanks!",
+    content: "Girdim! Yeni şifre oluşturmamı istiyor. Her şey tamam. Teşekkürler!",
   },
   {
     role: "agent" as const,
     content:
-      "Glad to hear it! Just make sure your new password is at least 12 characters with a mix of letters, numbers, and symbols. Is there anything else I can help with?",
+      "Sevindim! Yeni şifrenizin en az 12 karakter, harf, rakam ve sembol karışımı olmasına dikkat edin. Başka yardımcı olabilir miyim?",
   },
-  { role: "caller" as const, content: "Nope, that's everything. Thank you!" },
+  { role: "caller" as const, content: "Hayır, bu kadar. Teşekkür ederim!" },
   {
     role: "agent" as const,
     content:
-      "You're welcome, Sarah! Have a great day. Your ticket number is TK-8834 for your records.",
+      "Rica ederim Selin Hanım! İyi günler. Kayıt için ticket numaranız TK-8834.",
   },
 ];
 
@@ -372,53 +377,53 @@ const transcriptTechInstall = [
   {
     role: "caller" as const,
     content:
-      "Hi, I'm a new employee and I need to set up the VPN on my laptop. Can you help?",
+      "Merhaba, yeni çalışanım ve laptopuma VPN kurmam gerekiyor. Yardımcı olabilir misiniz?",
   },
   {
     role: "agent" as const,
     content:
-      "Welcome to Acme Corp! I'd be happy to help you get the VPN set up. First, could I get your employee ID and the operating system on your laptop?",
+      "Acme Şirketi'ne hoş geldiniz! VPN kurulumunda yardımcı olurum. Önce çalışan numaranızı ve işletim sisteminizi alabilir miyim?",
   },
   {
     role: "caller" as const,
-    content: "My ID is EMP-7890. It's a MacBook Pro running macOS.",
+    content: "Numaram EMP-7890. MacBook Pro, macOS var.",
   },
   {
     role: "agent" as const,
     content:
-      "Thanks! I'll walk you through it step by step. First, open your browser and go to vpn.acmecorp.com/download. You should see a button for the macOS installer.",
+      "Teşekkürler! Adım adım anlatacağım. Önce tarayıcınızı açın ve vpn.acmecorp.com/download adresine gidin. macOS yükleyicisi düğmesini göreceksiniz.",
   },
   {
     role: "caller" as const,
-    content: "Okay, I see it. Downloading now… done. Do I just double-click to install?",
+    content: "Tamam, görüyorum. İndiriyorum... bitti. Çift tıklayarak kurabilir miyim?",
   },
   {
     role: "agent" as const,
     content:
-      "Yes, open the .dmg file and drag the Acme VPN app into your Applications folder. Once it's there, open it from Applications. It'll ask for your admin password to install a system extension — go ahead and allow that.",
+      "Evet, dmg dosyasını açın ve Acme VPN uygulamasını Uygulamalar klasörüne sürükleyin. Sonra oradan açın. Sistem eklentisi için yönetici şifrenizi isteyecek, izin verin.",
   },
   {
     role: "caller" as const,
-    content: "Alright, it's installed. It's asking me for a server address and credentials.",
+    content: "Tamam, kuruldu. Sunucu adresi ve kimlik bilgisi istiyor.",
   },
   {
     role: "agent" as const,
     content:
-      "For the server, enter vpn.acmecorp.com. Your username is your employee ID — EMP-7890 — and the password is the same one you use for your company email. Go ahead and try connecting.",
+      "Sunucu için vpn.acmecorp.com girin. Kullanıcı adınız çalışan numaranız EMP-7890, şifre de şirket e-postanızla aynı. Bağlanmayı deneyin.",
   },
   {
     role: "caller" as const,
-    content: "It says connected! I can see the green icon in the menu bar.",
+    content: "Bağlandı diyor! Menü çubuğunda yeşil ikon görüyorum.",
   },
   {
     role: "agent" as const,
     content:
-      "You're all set! The VPN will auto-connect whenever you're outside the office network. If you ever have connection issues, try disconnecting and reconnecting first. Your setup ticket is TK-9102. Anything else?",
+      "Tamamdır! VPN, ofis dışındayken otomatik bağlanacak. Bağlantı sorunu olursa önce bağlantıyı kesip tekrar deneyin. Ticket numaranız TK-9102. Başka bir şey?",
   },
-  { role: "caller" as const, content: "No, that was super easy. Thanks a lot!" },
+  { role: "caller" as const, content: "Hayır, çok kolaymış. Çok teşekkürler!" },
   {
     role: "agent" as const,
-    content: "Happy to help! Welcome aboard, and have a great first week!",
+    content: "Rica ederim! Aramıza hoş geldiniz, iyi çalışmalar!",
   },
 ];
 
@@ -426,238 +431,238 @@ const transcriptTravelFlight = [
   {
     role: "caller" as const,
     content:
-      "Hi! My partner and I are planning our first trip to Japan. Can you help us find flights?",
+      "Merhaba! Eşimle birlikte ilk Japonya seyahatimizi planlıyoruz. Uçuş bulmamıza yardım edebilir misiniz?",
   },
   {
     role: "agent" as const,
     content:
-      "How exciting — Japan is an incredible destination! I'd love to help you plan this trip. When are you thinking of traveling, and which airport would you be departing from?",
+      "Ne heyecanlı, Japonya harika bir yer! Bu seyahati planlamanıza yardım etmek isterim. Ne zaman gitmeyi düşünüyorsunuz ve hangi havalimanından kalkacaksınız?",
   },
   {
     role: "caller" as const,
-    content: "We're pretty flexible but thinking sometime in March. We'd fly out of JFK.",
+    content: "Tarih konusunda esnekiz ama Mart civarı düşünüyoruz. İstanbul'dan kalkarız.",
   },
   {
     role: "agent" as const,
     content:
-      "March is a fantastic time — you might catch the early cherry blossoms! Let me search for round-trip flights from JFK to Tokyo for two passengers. Are you looking at economy, or would you like me to check business class as well?",
+      "Mart harika bir zaman, erken kiraz çiçeklerini yakalayabilirsiniz! İki yolcu için İstanbul-Tokyo gidiş-dönüş uçuşları bakayım. Ekonomi mi yoksa business class da bakayım mı?",
   },
-  { role: "caller" as const, content: "Economy is fine. We're trying to keep costs reasonable." },
+  { role: "caller" as const, content: "Ekonomi yeterli. Maliyeti makul tutmaya çalışıyoruz." },
   {
     role: "agent" as const,
     content:
-      "Totally understand. I've found some great options. There's a direct flight on ANA departing March 8th, returning March 18th at $1,180 per person. There's also a one-stop option through Korean Air at $940 per person with a 2-hour layover in Seoul. Which sounds more appealing?",
+      "Anlıyorum. Güzel seçenekler var. Turkish Airlines ile 8 Mart kalkış, 18 Mart dönüş direkt uçuş kişi başı 35.000 lira. Ayrıca Seul aktarmalı Korean Air seçeneği var, kişi başı 28.000 lira, 2 saat bekleme. Hangisi daha cazip?",
   },
   {
     role: "caller" as const,
     content:
-      "The direct ANA flight sounds worth it. Ten days sounds great too. Let's go with that.",
+      "Direkt THY uçuşu değer gibi. On gün de güzel. Onu alalım.",
   },
   {
     role: "agent" as const,
     content:
-      "Excellent choice! So that's two round-trip economy tickets on ANA, JFK to Narita, departing March 8th and returning March 18th. Total for both passengers is $2,360. Shall I also look into travel insurance? It's $45 per person and covers trip cancellation and medical emergencies abroad.",
+      "Mükemmel seçim! İki kişilik THY ekonomi gidiş-dönüş, İstanbul-Narita, 8 Mart kalkış 18 Mart dönüş. İki yolcu için toplam 70.000 lira. Seyahat sigortası da ekleyelim mi? Kişi başı 1.500 lira, iptal ve yurt dışı sağlık masraflarını kapsıyor.",
   },
-  { role: "caller" as const, content: "Yes, let's add the insurance to be safe." },
+  { role: "caller" as const, content: "Evet, sigortayı da ekleyelim güvenli olsun." },
   {
     role: "agent" as const,
     content:
-      "Smart move! Your total comes to $2,450 for both passengers including insurance. I'll need your full names as they appear on your passports to complete the booking. Also, make sure your passports are valid through at least September — Japan requires 6 months validity.",
+      "Akıllıca! Sigorta dahil toplam iki kişi için 73.000 lira. Rezervasyonu tamamlamak için pasaportlarınızdaki tam isimleri almam gerekiyor. Ayrıca pasaportlarınızın en az Eylül'e kadar geçerli olduğundan emin olun, Japonya 6 ay geçerlilik istiyor.",
   },
   {
     role: "caller" as const,
-    content: "Great, we'll get that info together. Can we finalize tomorrow?",
+    content: "Tamam, bilgileri toplayalım. Yarın kesinleştirebilir miyiz?",
   },
   {
     role: "agent" as const,
     content:
-      "Of course! I'll hold this fare for 24 hours. Just call back with your passport details and we'll get everything confirmed. You're going to love Japan!",
+      "Tabii ki! Bu fiyatı 24 saat tutuyorum. Pasaport bilgilerinizle geri arayın, her şeyi onaylayalım. Japonya'yı çok seveceksiniz!",
   },
 ];
 
 const transcriptTravelHotel = [
   {
     role: "caller" as const,
-    content: "I need to change my hotel reservation. My meeting dates got moved.",
+    content: "Otel rezervasyonumu değiştirmem gerekiyor. Toplantı tarihlerim değişti.",
   },
   {
     role: "agent" as const,
     content:
-      "I can help with that. Could you give me your reservation number or the name on the booking?",
+      "Yardımcı olabilirim. Rezervasyon numaranızı veya üzerindeki ismi alabilir miyim?",
   },
   {
     role: "caller" as const,
-    content: "The reservation is under James Walker, confirmation number WL-20248.",
+    content: "Rezervasyon Mehmet Yılmaz adına, onay numarası WL-20248.",
   },
   {
     role: "agent" as const,
     content:
-      "Found it — you're booked at the Grand Hyatt Tokyo from March 10th to 13th, standard king room. What dates do you need to change to?",
+      "Buldum. 10-13 Mart tarihleri için Grand Hyatt Tokyo'da standart king oda. Hangi tarihlere değiştirmek istiyorsunuz?",
   },
   {
     role: "caller" as const,
-    content: "March 12th through the 15th. Same number of nights. Also, any chance I can get a suite upgrade?",
+    content: "12-15 Mart. Aynı gece sayısı. Bir de süite yükseltme şansı var mı?",
   },
   {
     role: "agent" as const,
     content:
-      "Let me check availability for those dates. Good news — March 12-15 is open. For the suite upgrade, we have a junior suite available at an additional $85 per night. That would bring your nightly rate from $220 to $305. Would you like to go with the upgrade?",
+      "Bu tarihler için müsaitlik bakayım. İyi haber, 12-15 Mart uygun. Süit yükseltme için junior süit var, gecelik 2.500 lira ek ücret. Gecelik fiyat 6.500'den 9.000 liraya çıkar. Yükseltme yapalım mı?",
   },
   {
     role: "caller" as const,
-    content: "You know what, the company's paying. Let's do the suite.",
+    content: "Biliyor musunuz, şirket ödüyor. Süiti alalım.",
   },
   {
     role: "agent" as const,
     content:
-      "I like the way you think! So to confirm: Grand Hyatt Tokyo, junior suite, checking in March 12th and checking out March 15th — three nights at $305 per night, total $915. I've updated the reservation. Your confirmation number stays the same: WL-20248.",
+      "Düşünce tarzınızı beğendim! Onaylıyorum: Grand Hyatt Tokyo, junior süit, 12 Mart giriş 15 Mart çıkış, üç gece gecelik 9.000 lira, toplam 27.000 lira. Rezervasyonu güncelledim. Onay numaranız aynı kalıyor: WL-20248.",
   },
-  { role: "caller" as const, content: "Perfect, thanks for making that easy." },
+  { role: "caller" as const, content: "Mükemmel, kolaylaştırdığınız için teşekkürler." },
   {
     role: "agent" as const,
     content:
-      "My pleasure! Enjoy the upgraded room. Is there anything else you need for your trip?",
+      "Rica ederim! Yükseltilmiş odanın keyfini çıkarın. Seyahatiniz için başka bir şey gerekiyor mu?",
   },
-  { role: "caller" as const, content: "That's all. Thanks!" },
+  { role: "caller" as const, content: "Bu kadar. Teşekkürler!" },
   {
     role: "agent" as const,
-    content: "Have a wonderful trip, James! Safe travels.",
+    content: "İyi yolculuklar Mehmet Bey! Güvenli seyahatler.",
   },
 ];
 
 // Second-round transcripts (for runs with different scores)
 const transcriptPizzaSimple2 = [
-  { role: "caller" as const, content: "Hi, I'd like to order a pizza please." },
+  { role: "caller" as const, content: "Merhaba, pizza sipariş etmek istiyorum." },
   {
     role: "agent" as const,
-    content: "Hello! What would you like to order?",
+    content: "Merhaba! Ne sipariş etmek istersiniz?",
   },
-  { role: "caller" as const, content: "A medium margherita pizza." },
+  { role: "caller" as const, content: "Orta boy margherita pizza." },
   {
     role: "agent" as const,
     content:
-      "Sure, one medium margherita. That's $12. What's the delivery address?",
+      "Tamam, bir orta boy margherita. 120 lira. Teslimat adresi?",
   },
-  { role: "caller" as const, content: "456 Oak Avenue." },
+  { role: "caller" as const, content: "Meşe Sokak 456." },
   {
     role: "agent" as const,
     content:
-      "Got it. Medium margherita to 456 Oak Avenue. Total is $12. Should arrive in about 40 minutes. Anything else?",
+      "Aldım. Meşe Sokak 456'ya orta boy margherita. Toplam 120 lira. 40 dakika içinde gelir. Başka?",
   },
-  { role: "caller" as const, content: "No thanks, that's it." },
+  { role: "caller" as const, content: "Hayır teşekkürler, bu kadar." },
   {
     role: "agent" as const,
-    content: "Order placed. Goodbye.",
+    content: "Sipariş alındı. Güle güle.",
   },
 ];
 
 const transcriptPizzaComplaint2 = [
   {
     role: "caller" as const,
-    content: "Hi, I just received my pizza delivery and it's completely wrong.",
+    content: "Merhaba, az önce pizza siparişim geldi ama tamamen yanlış.",
   },
   {
     role: "agent" as const,
-    content: "I'm sorry about that. What was the issue?",
+    content: "Üzgünüm. Sorun neydi?",
   },
   {
     role: "caller" as const,
     content:
-      "I ordered meat lovers and got a plain cheese pizza. This is the second time this has happened.",
+      "Karışık etli sipariş ettim, düz kaşarlı geldi. Bu ikinci kez oluyor.",
   },
   {
     role: "agent" as const,
     content:
-      "I apologize for the repeated issue. Let me look into this. Can I have your order number?",
+      "Tekrarlanan sorun için özür dilerim. Bakayım. Sipariş numaranızı alabilir miyim?",
   },
-  { role: "caller" as const, content: "It was order #5567." },
+  { role: "caller" as const, content: "Sipariş numarası 5567." },
   {
     role: "agent" as const,
     content:
-      "I see the order. I'm sending a replacement meat lovers pizza right away. I'm also adding a credit for a free pizza on your next order as an apology for the repeated mistakes. Should arrive in 20 minutes.",
+      "Siparişi görüyorum. Hemen karışık etli pizza gönderiyorum. Tekrarlanan hatalar için özür olarak bir sonraki siparişinize ücretsiz pizza kredisi ekliyorum. 20 dakikada gelir.",
   },
-  { role: "caller" as const, content: "Alright, thanks. I appreciate the credit." },
+  { role: "caller" as const, content: "Tamam, teşekkürler. Kredi için sağ olun." },
   {
     role: "agent" as const,
     content:
-      "Of course. Sorry again for the inconvenience. We'll make sure it's correct this time.",
+      "Rica ederim. Rahatsızlık için tekrar özür dilerim. Bu sefer doğru olacak.",
   },
 ];
 
 const transcriptTechPassword2 = [
   {
     role: "caller" as const,
-    content: "Hey, I can't log into my account. I think I forgot my password.",
+    content: "Merhaba, hesabıma giremiyorum. Sanırım şifremi unuttum.",
   },
   {
     role: "agent" as const,
-    content: "I can help with that. What's your employee ID?",
+    content: "Yardımcı olabilirim. Çalışan numaranız?",
   },
   { role: "caller" as const, content: "EMP-3312." },
   {
     role: "agent" as const,
     content:
-      "Found your account — David Chen, Engineering. Let me verify: what's your manager's name?",
+      "Hesabınızı buldum, Ahmet Demir, Mühendislik. Doğrulama için: yöneticinizin adı ne?",
   },
-  { role: "caller" as const, content: "That would be Lisa Park." },
+  { role: "caller" as const, content: "Ayşe Kaya." },
   {
     role: "agent" as const,
     content:
-      "Verified. I'm resetting your password now. You should get an email shortly at dchen@acmecorp.com with a temporary password.",
+      "Doğrulandı. Şimdi şifrenizi sıfırlıyorum. Kısa süre içinde ademir@acmecorp.com adresine geçici şifre gelecek.",
   },
   {
     role: "caller" as const,
-    content: "Got it. Logging in now… okay, I'm in. Setting a new password.",
+    content: "Geldi. Giriş yapıyorum... tamam, girdim. Yeni şifre belirliyorum.",
   },
   {
     role: "agent" as const,
     content:
-      "Great. Remember to use at least 12 characters. Your ticket is TK-9203. Anything else?",
+      "Güzel. En az 12 karakter kullanmayı unutmayın. Ticket numaranız TK-9203. Başka?",
   },
-  { role: "caller" as const, content: "No, that's all. Thanks." },
-  { role: "agent" as const, content: "Have a good one!" },
+  { role: "caller" as const, content: "Hayır, bu kadar. Teşekkürler." },
+  { role: "agent" as const, content: "İyi günler!" },
 ];
 
 const transcriptTechInstall2 = [
   {
     role: "caller" as const,
     content:
-      "Hi, I'm a new employee and I need to set up the VPN on my laptop. Can you help?",
+      "Merhaba, yeni çalışanım ve laptopuma VPN kurmam gerekiyor. Yardımcı olabilir misiniz?",
   },
   {
     role: "agent" as const,
     content:
-      "Sure. What's your employee ID and what OS are you on?",
+      "Tabii. Çalışan numaranız ve işletim sisteminiz ne?",
   },
   { role: "caller" as const, content: "EMP-6654, Windows 11." },
   {
     role: "agent" as const,
     content:
-      "Go to vpn.acmecorp.com/download and download the Windows installer. Run the .exe and follow the prompts. Use default settings.",
+      "vpn.acmecorp.com/download adresine gidin ve Windows yükleyicisini indirin. exe dosyasını çalıştırın, varsayılan ayarları kullanın.",
   },
   {
     role: "caller" as const,
-    content: "Okay, it's installing… done. Where do I put the server info?",
+    content: "Tamam, kuruluyor... bitti. Sunucu bilgisini nereye giriyorum?",
   },
   {
     role: "agent" as const,
     content:
-      "Open the app, enter vpn.acmecorp.com as server. Username is EMP-6654, password is your email password. Click connect.",
+      "Uygulamayı açın, sunucu olarak vpn.acmecorp.com girin. Kullanıcı adı EMP-6654, şifre e-posta şifreniz. Bağlan'a tıklayın.",
   },
   {
     role: "caller" as const,
-    content: "Hmm, it says connection failed. What do I do?",
+    content: "Hmm, bağlantı başarısız diyor. Ne yapmalıyım?",
   },
   {
     role: "agent" as const,
     content:
-      "Try turning off your firewall temporarily and reconnect. Sometimes Windows Defender blocks the initial connection.",
+      "Güvenlik duvarınızı geçici olarak kapatıp tekrar deneyin. Bazen Windows Defender ilk bağlantıyı engelliyor.",
   },
-  { role: "caller" as const, content: "That worked! I'm connected now." },
+  { role: "caller" as const, content: "Oldu! Şimdi bağlandım." },
   {
     role: "agent" as const,
     content:
-      "Good. Re-enable your firewall — the VPN should stay connected. Ticket TK-9310 for reference. Welcome to Acme.",
+      "Güzel. Güvenlik duvarını tekrar açın, VPN bağlı kalacak. Referans için ticket TK-9310. Acme'ye hoş geldiniz.",
   },
 ];
 
@@ -665,80 +670,80 @@ const transcriptTravelFlight2 = [
   {
     role: "caller" as const,
     content:
-      "Hi! My partner and I are planning our first trip to Japan. Can you help us find flights?",
+      "Merhaba! Eşimle birlikte ilk Japonya seyahatimizi planlıyoruz. Uçuş bulmamıza yardım edebilir misiniz?",
   },
   {
     role: "agent" as const,
     content:
-      "Japan is wonderful! When and from where would you be flying?",
+      "Japonya harika! Ne zaman ve nereden uçacaksınız?",
   },
   {
     role: "caller" as const,
-    content: "Late March from LAX. We need economy tickets.",
+    content: "Mart sonu, Ankara'dan. Ekonomi bilet istiyoruz.",
   },
   {
     role: "agent" as const,
     content:
-      "Let me search. I see a Japan Airlines flight LAX to Haneda, March 22-31, at $1,050 per person. There's also a United option with a stop in San Francisco at $880 each.",
+      "Bakayım. THY ile Ankara-Haneda, 22-31 Mart, kişi başı 32.000 lira var. Ayrıca İstanbul aktarmalı Pegasus seçeneği var, kişi başı 26.000 lira.",
   },
   {
     role: "caller" as const,
-    content: "The Japan Airlines direct flight sounds good.",
+    content: "THY direkt uçuş iyi görünüyor.",
   },
   {
     role: "agent" as const,
     content:
-      "Great pick. Two economy round-trip tickets on JAL, LAX to Haneda, March 22-31. Total $2,100 for both. Want travel insurance at $45 each?",
+      "Güzel seçim. İki ekonomi gidiş-dönüş THY, Ankara-Haneda, 22-31 Mart. İkisi için toplam 64.000 lira. Seyahat sigortası ekleyelim mi, kişi başı 1.200 lira?",
   },
-  { role: "caller" as const, content: "Sure, add insurance." },
+  { role: "caller" as const, content: "Evet, sigortayı ekleyin." },
   {
     role: "agent" as const,
     content:
-      "Total is $2,190. I'll need passport names to book. Passports must be valid through September. Want to finalize now?",
+      "Toplam 66.400 lira. Rezervasyon için pasaport isimlerini almam gerekiyor. Pasaportlar Eylül'e kadar geçerli olmalı. Şimdi kesinleştirelim mi?",
   },
   {
     role: "caller" as const,
-    content: "Let me grab our passports. Can we hold the fare?",
+    content: "Pasaportları getireyim. Fiyatı tutabilir misiniz?",
   },
   {
     role: "agent" as const,
     content:
-      "Held for 24 hours. Call back when you're ready. Have a great trip!",
+      "24 saat tutuyorum. Hazır olunca arayın. İyi seyahatler!",
   },
 ];
 
 const transcriptTravelHotel2 = [
   {
     role: "caller" as const,
-    content: "I need to change my hotel reservation. My meeting dates got moved.",
+    content: "Otel rezervasyonumu değiştirmem gerekiyor. Toplantı tarihlerim değişti.",
   },
   {
     role: "agent" as const,
-    content: "Of course. What's your reservation number?",
+    content: "Tabii. Rezervasyon numaranız?",
   },
   {
     role: "caller" as const,
-    content: "WL-30155, under Karen Lopez.",
+    content: "WL-30155, Zeynep Kaya adına.",
   },
   {
     role: "agent" as const,
     content:
-      "Found it — Hilton Osaka, March 5-8, deluxe double room. What dates do you need?",
+      "Buldum. Hilton Osaka, 5-8 Mart, deluxe çift kişilik oda. Hangi tarihlere değiştirmek istiyorsunuz?",
   },
   {
     role: "caller" as const,
-    content: "March 7 through 10 instead. Same room type is fine.",
+    content: "7-10 Mart yerine. Aynı oda tipi olabilir.",
   },
   {
     role: "agent" as const,
     content:
-      "March 7-10 is available at the same rate of $195 per night. Updated. Your total stays at $585 for three nights. Confirmation number unchanged: WL-30155.",
+      "7-10 Mart uygun, aynı fiyat gecelik 5.800 lira. Güncelledim. Üç gece toplam 17.400 lira. Onay numarası aynı: WL-30155.",
   },
-  { role: "caller" as const, content: "Great, thanks." },
+  { role: "caller" as const, content: "Harika, teşekkürler." },
   {
     role: "agent" as const,
     content:
-      "You're welcome. Have a wonderful stay in Osaka!",
+      "Rica ederim. Osaka'da güzel bir konaklama geçirin!",
   },
 ];
 

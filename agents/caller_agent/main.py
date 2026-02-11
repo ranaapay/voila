@@ -206,9 +206,188 @@ class CallerAgent:
         return caller_response
 
 
+async def run_caller_agent_in_room(
+    session_id: str,
+    config: Config,
+    scenario: Scenario,
+    room: rtc.Room,
+    wait_for_ready_signal: bool = True,
+) -> None:
+    """
+    Run the caller agent conversation loop in an already-connected room.
+
+    Args:
+        session_id: The Voila session ID
+        config: Configuration object
+        scenario: The scenario to execute
+        room: Pre-connected LiveKit room
+        wait_for_ready_signal: Whether to wait for responder READY signal (False for worker mode)
+    """
+    print(f"[CallerAgent] Running in room: {room.name}")
+
+    # Create the caller agent
+    agent = CallerAgent(session_id, scenario, config)
+
+    # State for conversation loop
+    agent_audio_track: rtc.RemoteAudioTrack | None = None
+    audio_buffer: list[rtc.AudioFrame] = []
+    is_agent_speaking = False
+    silence_frames = 0
+    SILENCE_THRESHOLD = 15  # ~300ms of silence at 20ms frames (faster response)
+
+    # Track if responder is ready (signaled via data channel)
+    responder_ready = asyncio.Event()
+
+    # Event handlers
+    @room.on("track_subscribed")
+    def on_track_subscribed(
+        track: rtc.Track,
+        publication: rtc.RemoteTrackPublication,
+        participant: rtc.RemoteParticipant,
+    ):
+        nonlocal agent_audio_track
+        print(f"[CallerAgent] Subscribed to track from {participant.identity}: {track.kind}")
+        if track.kind == rtc.TrackKind.KIND_AUDIO:
+            agent_audio_track = track
+            print(f"[CallerAgent] Got agent's audio track!")
+
+    @room.on("track_unsubscribed")
+    def on_track_unsubscribed(
+        track: rtc.Track,
+        publication: rtc.RemoteTrackPublication,
+        participant: rtc.RemoteParticipant,
+    ):
+        nonlocal agent_audio_track
+        if track == agent_audio_track:
+            agent_audio_track = None
+
+    @room.on("data_received")
+    def on_data_received(data: rtc.DataPacket):
+        nonlocal responder_ready
+        try:
+            message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
+            if "RESPONDER_READY" in message:
+                print("[CallerAgent] Responder signaled READY!")
+                responder_ready.set()
+        except Exception as e:
+            print(f"[CallerAgent] Error handling data: {e}")
+
+    # Check for existing tracks (may already be subscribed in worker mode)
+    for participant in room.remote_participants.values():
+        for pub in participant.track_publications.values():
+            if pub.track and pub.track.kind == rtc.TrackKind.KIND_AUDIO:
+                agent_audio_track = pub.track
+                print(f"[CallerAgent] Found existing audio track from {participant.identity}")
+
+    # Set up audio source for publishing our speech
+    audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
+    track = rtc.LocalAudioTrack.create_audio_track("caller-audio", audio_source)
+    options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
+    await room.local_participant.publish_track(track, options)
+    print("[CallerAgent] Published audio track")
+
+    # Wait for responder's audio track
+    wait_time = 0
+    max_wait = 30
+
+    while agent_audio_track is None and wait_time < max_wait:
+        await asyncio.sleep(0.5)
+        wait_time += 0.5
+        if int(wait_time) % 5 == 0 and wait_time == int(wait_time):
+            print(f"[CallerAgent] Waiting for responder... ({int(wait_time)}s)")
+
+    if agent_audio_track is None:
+        print(f"[CallerAgent] ERROR: Responder did not publish audio within {max_wait}s")
+        return
+
+    print("[CallerAgent] Responder audio track found!")
+
+    # Wait for READY signal if requested
+    if wait_for_ready_signal:
+        try:
+            await asyncio.wait_for(responder_ready.wait(), timeout=10.0)
+            print("[CallerAgent] Received READY signal!")
+        except asyncio.TimeoutError:
+            print("[CallerAgent] WARNING: Timed out waiting for READY signal, proceeding...")
+
+    await asyncio.sleep(0.3)
+    print("[CallerAgent] Starting conversation...")
+
+    # Speak initial message
+    if scenario.initial_message:
+        print(f"[CallerAgent] Speaking: {scenario.initial_message}")
+        await speak(agent, audio_source, scenario.initial_message)
+        await agent.conv_manager.report_turn("caller", scenario.initial_message)
+
+    # Set up audio stream
+    audio_stream = rtc.AudioStream(agent_audio_track)
+    print("[CallerAgent] Listening for agent's response...")
+
+    # Conversation loop
+    async for frame_event in audio_stream:
+        frame = frame_event.frame
+        samples = np.frombuffer(frame.data, dtype=np.int16)
+        energy = np.sqrt(np.mean(samples.astype(np.float32) ** 2))
+
+        if energy > 300:
+            is_agent_speaking = True
+            silence_frames = 0
+            audio_buffer.append(frame)
+        elif is_agent_speaking:
+            silence_frames += 1
+            audio_buffer.append(frame)
+
+            if silence_frames >= SILENCE_THRESHOLD:
+                agent.latency_tracker.mark("utterance_detected")
+                print(f"[CallerAgent] Agent finished speaking, {len(audio_buffer)} frames")
+
+                agent.latency_tracker.mark("stt_start")
+                agent_text = await transcribe_audio(audio_buffer, config)
+                agent.latency_tracker.mark("stt_complete")
+
+                if agent_text:
+                    print(f"[CallerAgent] Agent said: {agent_text}")
+                    await agent.conv_manager.report_turn("agent", agent_text)
+
+                    if agent.conv_manager.ended or agent.conv_manager.should_end:
+                        break
+
+                    response = await agent.generate_response(agent_text)
+                    print(f"[CallerAgent] Responding: {response}")
+
+                    await speak(agent, audio_source, response)
+                    await agent.conv_manager.report_turn("caller", response)
+                    agent.latency_tracker.log_turn_latency()
+
+                    if agent.conv_manager.ended or agent.conv_manager.should_end:
+                        break
+
+                audio_buffer = []
+                is_agent_speaking = False
+                silence_frames = 0
+
+        if agent.conv_manager.ended or agent.conv_manager.should_end:
+            break
+
+    print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
+
+    # Upload session recording
+    if is_cloudinary_configured() and agent.session_audio:
+        combined_pcm = b"".join(agent.session_audio)
+        wav_buffer = io.BytesIO()
+        with wave.open(wav_buffer, "wb") as wav_file:
+            wav_file.setnchannels(1)
+            wav_file.setsampwidth(2)
+            wav_file.setframerate(24000)
+            wav_file.writeframes(combined_pcm)
+        upload_result = await upload_audio(wav_buffer.getvalue(), agent.session_id, role="caller_session")
+        if upload_result:
+            print(f"[CallerAgent] Recording uploaded: {upload_result.get('secure_url')}")
+
+
 async def run_caller_agent(session_id: str, config: Config) -> None:
     """
-    Main function to run the caller agent.
+    Main function to run the caller agent (legacy local mode).
 
     Args:
         session_id: The Voila session ID
@@ -221,241 +400,31 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
     scenario = await fetch_scenario(session_id, config.voila_api_url)
     print(f"[CallerAgent] Scenario loaded - Goal: {scenario.goal}")
 
-    # Create the caller agent
-    agent = CallerAgent(session_id, scenario, config)
-
-    # State for conversation loop
-    agent_audio_track: rtc.RemoteAudioTrack | None = None
-    audio_buffer: list[rtc.AudioFrame] = []
-    is_agent_speaking = False
-    silence_frames = 0
-    SILENCE_THRESHOLD = 15  # ~300ms of silence at 20ms frames (faster response)
-
     # Connect to LiveKit room
     print(f"[CallerAgent] Connecting to room: {scenario.room_name}")
     room = rtc.Room()
-
-    # Track if responder is ready (signaled via data channel)
-    responder_ready = asyncio.Event()
 
     # Event handlers for debugging
     @room.on("participant_connected")
     def on_participant_connected(participant: rtc.RemoteParticipant):
         print(f"[CallerAgent] Participant joined: {participant.identity}")
 
-    @room.on("data_received")
-    def on_data_received(data: rtc.DataPacket):
-        nonlocal responder_ready
-        try:
-            message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
-            print(f"[CallerAgent] Data received: {message}")
-            if "RESPONDER_READY" in message:
-                print("[CallerAgent] Responder signaled READY!")
-                responder_ready.set()
-        except Exception as e:
-            print(f"[CallerAgent] Error handling data: {e}")
-
     @room.on("participant_disconnected")
     def on_participant_disconnected(participant: rtc.RemoteParticipant):
         print(f"[CallerAgent] Participant left: {participant.identity}")
 
-    @room.on("track_published")
-    def on_track_published(
-        publication: rtc.RemoteTrackPublication, participant: rtc.RemoteParticipant
-    ):
-        print(
-            f"[CallerAgent] Track published by {participant.identity}: "
-            f"{publication.kind} (sid: {publication.sid})"
-        )
-
-    @room.on("track_subscribed")
-    def on_track_subscribed(
-        track: rtc.Track,
-        publication: rtc.RemoteTrackPublication,
-        participant: rtc.RemoteParticipant,
-    ):
-        nonlocal agent_audio_track
-        print(
-            f"[CallerAgent] Subscribed to track from {participant.identity}: "
-            f"{track.kind} (sid: {track.sid})"
-        )
-        if track.kind == rtc.TrackKind.KIND_AUDIO:
-            agent_audio_track = track
-            print(f"[CallerAgent] Got agent's audio track!")
-
-    @room.on("track_unsubscribed")
-    def on_track_unsubscribed(
-        track: rtc.Track,
-        publication: rtc.RemoteTrackPublication,
-        participant: rtc.RemoteParticipant,
-    ):
-        nonlocal agent_audio_track
-        print(f"[CallerAgent] Unsubscribed from track: {track.sid}")
-        if track == agent_audio_track:
-            agent_audio_track = None
-
     await room.connect(
         config.livekit_url,
         scenario.caller_token,
-        options=rtc.RoomOptions(
-            auto_subscribe=True,
-        ),
+        options=rtc.RoomOptions(auto_subscribe=True),
     )
     print("[CallerAgent] Connected to room")
 
-    # Log existing participants
-    for participant in room.remote_participants.values():
-        print(f"[CallerAgent] Existing participant: {participant.identity}")
-        for pub in participant.track_publications.values():
-            print(f"  - Track: {pub.kind} (subscribed: {pub.subscribed})")
-
-    # Set up audio source for publishing our speech
-    # Use 48kHz to match LiveKit's default and avoid resampling issues
-    audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
-    track = rtc.LocalAudioTrack.create_audio_track("caller-audio", audio_source)
-    options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
-    await room.local_participant.publish_track(track, options)
-    print("[CallerAgent] Published audio track")
-
-    # Wait for user's agent to join and publish their audio track
-    print("[CallerAgent] Waiting for user's agent to join and publish audio...")
-    wait_time = 0
-    max_wait = 30  # Increased from 15 to 30 seconds
-
-    while agent_audio_track is None and wait_time < max_wait:
-        await asyncio.sleep(0.5)
-        wait_time += 0.5
-
-        # Log progress every 5 seconds
-        if int(wait_time) % 5 == 0 and wait_time == int(wait_time):
-            print(f"[CallerAgent] Still waiting for user's agent... ({int(wait_time)}s / {max_wait}s)")
-
-    if agent_audio_track is None:
-        print(f"[CallerAgent] ERROR: User's agent did not publish audio within {max_wait} seconds")
-        # Don't report this as a transcript turn - just disconnect
-        await room.disconnect()
-        return
-
-    print("[CallerAgent] User's agent connected! Waiting for READY signal...")
-
-    # Wait for the responder to signal it's ready (audio stream created and listening)
     try:
-        await asyncio.wait_for(responder_ready.wait(), timeout=10.0)
-        print("[CallerAgent] Received READY signal from responder!")
-    except asyncio.TimeoutError:
-        print("[CallerAgent] WARNING: Timed out waiting for READY signal, proceeding anyway...")
-
-    # Small additional delay to ensure everything is truly ready
-    await asyncio.sleep(0.3)
-
-    print("[CallerAgent] Starting conversation...")
-
-    # NOW speak initial message (responder has confirmed it's listening)
-    if scenario.initial_message:
-        print(f"[CallerAgent] Speaking initial message: {scenario.initial_message}")
-        await speak(agent, audio_source, scenario.initial_message)
-        await agent.conv_manager.report_turn("caller", scenario.initial_message)
-        print("[CallerAgent] Initial message sent!")
-    else:
-        print("[CallerAgent] No initial message specified")
-
-    # Set up audio stream to receive agent's audio
-    audio_stream = rtc.AudioStream(agent_audio_track)
-
-    print("[CallerAgent] Listening for agent's response...")
-
-    # Conversation loop - listen to agent, transcribe, respond
-    async for frame_event in audio_stream:
-        frame = frame_event.frame
-
-        # Detect if this frame contains speech (simple energy-based VAD)
-        samples = np.frombuffer(frame.data, dtype=np.int16)
-        energy = np.sqrt(np.mean(samples.astype(np.float32) ** 2))
-
-        if energy > 300:  # Speech detected (lowered threshold for better sensitivity)
-            is_agent_speaking = True
-            silence_frames = 0
-            audio_buffer.append(frame)
-        elif is_agent_speaking:
-            silence_frames += 1
-            audio_buffer.append(frame)
-
-            # End of utterance detected
-            if silence_frames >= SILENCE_THRESHOLD:
-                agent.latency_tracker.mark("utterance_detected")
-                print(
-                    f"[CallerAgent] Agent finished speaking, "
-                    f"collected {len(audio_buffer)} frames"
-                )
-
-                # Transcribe the collected audio
-                agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(audio_buffer, config)
-                agent.latency_tracker.mark("stt_complete")
-
-                if agent_text:
-                    print(f"[CallerAgent] Agent said: {agent_text}")
-                    await agent.conv_manager.report_turn("agent", agent_text)
-
-                    # Check if conversation should end (from API 400 or max turns)
-                    if agent.conv_manager.ended:
-                        print("[CallerAgent] Session ended by API, stopping")
-                        break
-                    if agent.conv_manager.should_end:
-                        print("[CallerAgent] Max turns reached, ending")
-                        break
-
-                    # Generate and speak response (LLM timing is inside generate_response)
-                    response = await agent.generate_response(agent_text)
-                    print(f"[CallerAgent] Responding: {response}")
-
-                    # Speak response (TTS timing is inside speak function)
-                    await speak(agent, audio_source, response)
-                    await agent.conv_manager.report_turn("caller", response)
-
-                    # Log latency breakdown for this turn
-                    agent.latency_tracker.log_turn_latency()
-
-                    # Check if we should end after this turn
-                    if agent.conv_manager.ended or agent.conv_manager.should_end:
-                        print(f"[CallerAgent] Ending after turn: ended={agent.conv_manager.ended}, should_end={agent.conv_manager.should_end}")
-                        break
-
-                # Reset state
-                audio_buffer = []
-                is_agent_speaking = False
-                silence_frames = 0
-
-        # Check if we should end
-        if agent.conv_manager.ended or agent.conv_manager.should_end:
-            break
-
-    print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
-
-    # Upload complete session recording to Cloudinary
-    if is_cloudinary_configured() and agent.session_audio:
-        print(f"[CallerAgent] Uploading session recording ({len(agent.session_audio)} utterances)...")
-        combined_pcm = b"".join(agent.session_audio)
-
-        # Create WAV with proper header
-        wav_buffer = io.BytesIO()
-        with wave.open(wav_buffer, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)  # 16-bit
-            wav_file.setframerate(24000)
-            wav_file.writeframes(combined_pcm)
-
-        wav_data = wav_buffer.getvalue()
-        duration_secs = len(combined_pcm) / (24000 * 2)  # 24kHz, 16-bit mono
-        print(f"[CallerAgent] Session audio: {len(wav_data)} bytes, ~{duration_secs:.1f} seconds")
-
-        upload_result = await upload_audio(wav_data, agent.session_id, role="caller_session")
-        if upload_result:
-            print(f"[CallerAgent] Session recording uploaded: {upload_result.get('secure_url')}")
-
-    # Cleanup
-    await room.disconnect()
-    print("[CallerAgent] Disconnected from room")
+        await run_caller_agent_in_room(session_id, config, scenario, room, wait_for_ready_signal=True)
+    finally:
+        await room.disconnect()
+        print("[CallerAgent] Disconnected from room")
 
 
 async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
@@ -656,29 +625,76 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
         print(f"[CallerAgent] TTS/publish error: {e}")
 
 
+async def entrypoint(ctx: JobContext):
+    """
+    LiveKit Agents SDK entrypoint — called when dispatched to a room.
+
+    This is the worker mode entry point. The room is already connected.
+    """
+    print(f"[CallerAgent] Worker entrypoint called for room: {ctx.room.name}")
+
+    # Extract session_id from room name (format: voila-test-{session_id})
+    session_id = ctx.room.name.replace("voila-test-", "")
+    print(f"[CallerAgent] Session ID: {session_id}")
+
+    config = Config.from_env()
+    config.validate()
+
+    # Fetch scenario from Voila API
+    print("[CallerAgent] Fetching scenario...")
+    scenario = await fetch_scenario(session_id, config.voila_api_url)
+    print(f"[CallerAgent] Scenario loaded - Goal: {scenario.goal}")
+
+    # Run conversation in the pre-connected room
+    # In worker mode, both agents are dispatched simultaneously, so skip READY signal wait
+    await run_caller_agent_in_room(
+        session_id,
+        config,
+        scenario,
+        ctx.room,
+        wait_for_ready_signal=False,  # Worker mode: no READY signal handshake
+    )
+
+
 def main():
-    """Main entry point."""
+    """Main entry point — dual mode: local (with --session-id) or worker (with start/dev)."""
     load_dotenv(".env.local")
     load_dotenv(".env")
 
-    parser = argparse.ArgumentParser(description="Voila Caller Agent")
-    parser.add_argument(
-        "--session-id",
-        required=True,
-        help="Voila session ID to join",
-    )
-    args = parser.parse_args()
+    # Check if running in worker mode (livekit-agents CLI commands)
+    if len(sys.argv) > 1 and sys.argv[1] in ("start", "dev", "download-files"):
+        # Worker mode: let livekit-agents CLI handle everything
+        print("[CallerAgent] Running in WORKER mode")
+        cli.run_app(
+            WorkerOptions(
+                entrypoint_fnc=entrypoint,
+                agent_name="voila-caller",
+            )
+        )
+    elif "--session-id" in sys.argv:
+        # Legacy local mode: spawn per session
+        parser = argparse.ArgumentParser(description="Voila Caller Agent")
+        parser.add_argument(
+            "--session-id",
+            required=True,
+            help="Voila session ID for local mode",
+        )
+        args = parser.parse_args()
 
-    # Load and validate config
-    try:
-        config = Config.from_env()
-        config.validate()
-    except (KeyError, ValueError) as e:
-        print(f"Configuration error: {e}", file=sys.stderr)
+        print("[CallerAgent] Running in LOCAL mode")
+        try:
+            config = Config.from_env()
+            config.validate()
+        except (KeyError, ValueError) as e:
+            print(f"Configuration error: {e}", file=sys.stderr)
+            sys.exit(1)
+        asyncio.run(run_caller_agent(args.session_id, config))
+    else:
+        # No args - show help
+        print("Usage:")
+        print("  Worker mode: python main.py start")
+        print("  Local mode:  python main.py --session-id <session-id>")
         sys.exit(1)
-
-    # Run the agent
-    asyncio.run(run_caller_agent(args.session_id, config))
 
 
 if __name__ == "__main__":

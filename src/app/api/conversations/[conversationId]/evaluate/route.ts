@@ -88,8 +88,8 @@ export async function POST(
         conversationId: conversation.id,
         overallScore: result.overallScore,
         passFail: result.passFail,
-        totalTokensUsed: result.totalTokensUsed,
-        totalCostCents: result.totalCostCents,
+        tokensUsed: result.totalTokensUsed ?? 0,
+        costCents: result.totalCostCents ?? 0,
       })
       .returning();
 
