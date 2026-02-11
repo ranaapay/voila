@@ -126,7 +126,7 @@ export const audioUploadsRelations = relations(audioUploads, ({ many }) => ({
 
 export const livekitSessionsRelations = relations(
   livekitSessions,
-  ({ one, many }) => ({
+  ({ one }) => ({
     testRun: one(testRuns, {
       fields: [livekitSessions.testRunId],
       references: [testRuns.id],
