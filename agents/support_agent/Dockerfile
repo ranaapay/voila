@@ -18,9 +18,10 @@ RUN pip install --no-cache-dir -r /app/support_agent/requirements.txt
 # Install caller agent dependencies (needed for shared tts_falai module)
 RUN pip install --no-cache-dir -r /app/caller_agent/requirements.txt
 
-# Copy agent code
+# Copy agent code and shared modules
 COPY support_agent/ /app/support_agent/
 COPY caller_agent/ /app/caller_agent/
+COPY shared/ /app/shared/
 
 WORKDIR /app/support_agent
 ENV PYTHONPATH=/app

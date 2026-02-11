@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY caller_agent/requirements.txt /app/caller_agent/requirements.txt
 RUN pip install --no-cache-dir -r /app/caller_agent/requirements.txt
 
-# Copy agent code
+# Copy agent code and shared modules
 COPY caller_agent/ /app/caller_agent/
+COPY shared/ /app/shared/
 
 WORKDIR /app/caller_agent
 ENV PYTHONPATH=/app
