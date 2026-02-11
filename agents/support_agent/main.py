@@ -61,7 +61,7 @@ class ResponderAgent:
         self.max_turns = 20
 
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000) -> str:
-        """Transcribe audio using Deepgram REST API."""
+        """Transcribe audio using Freya STT (fal.ai)."""
         try:
             # Create WAV file in memory
             wav_buffer = io.BytesIO()
@@ -73,31 +73,27 @@ class ResponderAgent:
 
             wav_bytes = wav_buffer.getvalue()
 
-            # Use REST API directly for better compatibility
             async with httpx.AsyncClient() as client:
                 response = await client.post(
-                    "https://api.deepgram.com/v1/listen",
+                    "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
                     headers={
-                        "Authorization": f"Token {self.config['deepgram_api_key']}",
-                        "Content-Type": "audio/wav",
+                        "Authorization": f"Key {self.config['fal_api_key']}",
                     },
-                    params={
-                        "model": "nova-2",
-                        "language": "en",  # Use English to match caller agent
-                        "smart_format": "true",
+                    files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+                    data={
+                        "model": "whisper-trt",
+                        "language": "tr",
+                        "response_format": "json",
                     },
-                    content=wav_bytes,
                     timeout=30.0,
                 )
                 response.raise_for_status()
                 result = response.json()
 
-            transcript = (
-                result.get("results", {})
-                .get("channels", [{}])[0]
-                .get("alternatives", [{}])[0]
-                .get("transcript", "")
-            )
+                print(f"[ResponderAgent] Freya STT response: {result}")
+
+            transcript = result.get("text", "")
+            print(f"[ResponderAgent] Extracted transcript: '{transcript}'")
             return transcript.strip()
         except Exception as e:
             print(f"[ResponderAgent] Transcription error: {e}")
@@ -198,7 +194,6 @@ async def run_responder_agent(session_id: str) -> None:
         "voila_api_url": os.environ.get("VOILA_API_URL", "http://localhost:3000"),
         "livekit_url": os.environ["LIVEKIT_URL"],
         "groq_api_key": os.environ["GROQ_API_KEY"],
-        "deepgram_api_key": os.environ["DEEPGRAM_API_KEY"],
         "fal_api_key": os.environ["FAL_AI_API_KEY"],
         "fal_tts_model": os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
         "groq_model": os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
@@ -208,15 +203,15 @@ async def run_responder_agent(session_id: str) -> None:
     print("[ResponderAgent] Fetching agent config...")
     try:
         agent_config = await fetch_agent_config(session_id, config["voila_api_url"])
-        system_prompt = agent_config.get("systemPrompt", """You are a friendly call center representative for Mario's Pizza.
-Your responsibilities:
-- Take pizza orders (ask for size, toppings, crust type, delivery/pickup)
-- Answer questions about menu items, prices, and specials
-- Handle complaints professionally and offer solutions
-- Provide delivery estimates and store hours
-- Be warm, helpful, and efficient
+        system_prompt = agent_config.get("systemPrompt", """Sen Mario's Pizza için çalışan güler yüzlü bir çağrı merkezi temsilcisisin.
+Görevlerin:
+- Pizza siparişi almak (boyut, malzeme, hamur tipi, teslimat/gel-al sor)
+- Menü, fiyatlar ve kampanyalar hakkında soruları yanıtlamak
+- Şikayetleri profesyonelce karşılayıp çözüm sunmak
+- Teslimat süresi ve çalışma saatleri bilgisi vermek
+- Sıcak, yardımsever ve verimli olmak
 
-IMPORTANT: Keep ALL responses to 1-2 SHORT sentences only. Be concise and natural. No long explanations.""")
+ÖNEMLİ: Tüm yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş. Uzun açıklamalar yapma.""")
         room_name = agent_config["roomName"]
         agent_token = agent_config["agentToken"]
         print(f"[ResponderAgent] Config loaded - Room: {room_name}")
@@ -233,8 +228,8 @@ IMPORTANT: Keep ALL responses to 1-2 SHORT sentences only. Be concise and natura
     is_caller_speaking = False
     silence_frames = 0
     session_ended = False  # Track if session has ended from API
-    SILENCE_THRESHOLD = 75  # ~1.5 seconds of silence (TTS streaming has gaps)
-    MIN_SPEECH_FRAMES = 100  # Minimum frames to consider valid speech (~2 seconds at 48kHz/480)
+    SILENCE_THRESHOLD = 25  # ~500ms of silence (balanced: responsive but tolerates TTS gaps)
+    MIN_SPEECH_FRAMES = 15  # Minimum frames to consider valid speech (~300ms)
     MAX_BUFFER_FRAMES = 500  # Maximum buffer before forcing process (~10 seconds)
 
     # Connect to LiveKit room
@@ -274,7 +269,7 @@ IMPORTANT: Keep ALL responses to 1-2 SHORT sentences only. Be concise and natura
     print(f"[ResponderAgent] Remote participants: {[p.identity for p in room.remote_participants.values()]}")
 
     # Set up audio source for publishing
-    audio_source = rtc.AudioSource(sample_rate=24000, num_channels=1)
+    audio_source = rtc.AudioSource(sample_rate=48000, num_channels=1)
     track = rtc.LocalAudioTrack.create_audio_track("support-audio", audio_source)
     options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await room.local_participant.publish_track(track, options)
@@ -404,25 +399,44 @@ IMPORTANT: Keep ALL responses to 1-2 SHORT sentences only. Be concise and natura
                                 break
 
                             # Stream speech synthesis for lower latency
-                            chunk_size = 960  # 20ms at 24kHz mono 16-bit
+                            # TTS returns 24kHz audio, resample to 48kHz to match AudioSource
+                            TTS_SAMPLE_RATE = 24000
+                            TARGET_RATE = 48000
+                            FRAME_SIZE = int(TARGET_RATE * 0.02)  # 960 samples = 20ms at 48kHz
                             async for audio_chunk in agent.stream_speech(response):
-                                if audio_chunk:
-                                    # Check if WAV format and skip header
-                                    if audio_chunk[:4] == b"RIFF":
-                                        audio_chunk = audio_chunk[44:]
+                                if audio_chunk and len(audio_chunk) > 0:
+                                    try:
+                                        # Decode: WAV or raw PCM
+                                        if audio_chunk[:4] == b"RIFF":
+                                            with wave.open(io.BytesIO(audio_chunk), "rb") as wf:
+                                                src_rate = wf.getframerate()
+                                                pcm = wf.readframes(wf.getnframes())
+                                            samples = np.frombuffer(pcm, dtype=np.int16)
+                                        else:
+                                            samples = np.frombuffer(audio_chunk, dtype=np.int16)
+                                            src_rate = TTS_SAMPLE_RATE
 
-                                    # Publish audio in chunks
-                                    for i in range(0, len(audio_chunk), chunk_size * 2):
-                                        chunk = audio_chunk[i:i + chunk_size * 2]
-                                        if len(chunk) >= chunk_size * 2:
+                                        # Resample to 48kHz if needed
+                                        if src_rate != TARGET_RATE:
+                                            orig_len = len(samples)
+                                            target_len = int(orig_len * TARGET_RATE / src_rate)
+                                            indices = np.linspace(0, orig_len - 1, target_len)
+                                            samples = np.interp(indices, np.arange(orig_len), samples).astype(np.int16)
+
+                                        # Publish as 20ms frames
+                                        for i in range(0, len(samples), FRAME_SIZE):
+                                            chunk = samples[i:i + FRAME_SIZE]
+                                            if len(chunk) < FRAME_SIZE:
+                                                chunk = np.pad(chunk, (0, FRAME_SIZE - len(chunk)))
                                             frame = rtc.AudioFrame(
-                                                data=chunk[:chunk_size * 2],
-                                                sample_rate=24000,
+                                                data=chunk.tobytes(),
+                                                sample_rate=TARGET_RATE,
                                                 num_channels=1,
-                                                samples_per_channel=chunk_size,
+                                                samples_per_channel=FRAME_SIZE,
                                             )
                                             await audio_source.capture_frame(frame)
-                                            await asyncio.sleep(0.02)  # 20ms per frame
+                                    except Exception as e:
+                                        print(f"[ResponderAgent] TTS frame error: {e}")
 
                             # Check if should end after speaking
                             if agent.should_end():

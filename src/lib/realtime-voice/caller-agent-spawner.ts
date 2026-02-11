@@ -51,12 +51,21 @@ function getSupportAgentPath(): string {
 }
 
 /**
- * Get the Python executable path (uses venv if available)
+ * Get the Python executable path for caller agent (uses venv if available)
  */
 function getPythonPath(): string {
   // Use CALLER_AGENT_PYTHON env var if set, otherwise fallback to system python
   // For venv usage, set CALLER_AGENT_PYTHON to the venv python path
   return process.env.CALLER_AGENT_PYTHON || "python3";
+}
+
+/**
+ * Get the Python executable path for support agent (uses venv if available)
+ */
+function getSupportAgentPythonPath(): string {
+  // Use SUPPORT_AGENT_PYTHON env var if set, otherwise fallback to system python
+  // For venv usage, set SUPPORT_AGENT_PYTHON to the venv python path
+  return process.env.SUPPORT_AGENT_PYTHON || "python3";
 }
 
 /**
@@ -346,7 +355,7 @@ export async function spawnSupportAgent(
   params: SupportAgentSpawnParams
 ): Promise<SpawnResult> {
   const agentPath = getSupportAgentPath();
-  const pythonPath = getPythonPath();
+  const pythonPath = getSupportAgentPythonPath();
   const supportSessionId = `support-${params.sessionId}`;
 
   console.log(`[ResponderAgentSpawner] Spawning local support agent for session ${params.sessionId}`);

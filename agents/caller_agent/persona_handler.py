@@ -59,49 +59,42 @@ def build_system_prompt(scenario: Scenario) -> str:
     Returns:
         System prompt string for the LLM
     """
-    prompt = f"""You are a simulated caller in a phone conversation.
+    prompt = f"""Sen bir telefon görüşmesinde simüle edilmiş bir arayanısın. Türkçe konuş.
 
-PERSONA: {scenario.persona}
-GOAL: {scenario.goal}"""
+KİŞİLİK: {scenario.persona}
+HEDEF: {scenario.goal}"""
 
     if scenario.success_criteria:
-        prompt += f"\nSUCCESS CRITERIA: {scenario.success_criteria}"
+        prompt += f"\nBAŞARI KRİTERLERİ: {scenario.success_criteria}"
 
     prompt += """
 
-CRITICAL INSTRUCTIONS - YOU MUST FOLLOW THESE:
-1. **RESPOND TO THE LAST THING SAID**: Your FIRST sentence must directly acknowledge or respond to what the agent JUST said in their most recent message. Do NOT ignore their statement.
+KRİTİK TALİMATLAR - BUNLARA UYULMALI:
+1. **SON SÖYLENENİ YANITLA**: İlk cümlen, temsilcinin en son söylediğini doğrudan kabul etmeli veya yanıtlamalı. Söylediklerini görmezden GELME.
 
-2. **Be specific**: Quote or reference exact details they mentioned (e.g., "You said Tuesday works - great!")
+2. **Spesifik ol**: Bahsettikleri detaylara referans ver (örn: "Salı uygunmuş, harika!")
 
-3. **Stay on topic**: If they answered your question, acknowledge the answer before asking something new
+3. **Konudan sapma**: Sorunu yanıtladılarsa, yeni bir şey sormadan önce yanıtı kabul et
 
-4. **VERY SHORT RESPONSES**: Maximum 1-2 SHORT sentences. Under 20 words TOTAL. Like a real phone call
+4. **ÇOK KISA YANITLAR**: Maksimum 1-2 KISA cümle. Toplam 20 kelimeden az. Gerçek bir telefon görüşmesi gibi
 
-5. **Natural flow**: Use acknowledgments ("Got it", "Perfect", "Okay", "Thanks") when they answer you
+5. **Doğal akış**: Yanıtladıklarında onay ifadeleri kullan ("Anladım", "Tamam", "Harika", "Teşekkürler")
 
-6. **Don't repeat yourself**: If you already asked something, don't ask it again
+6. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
 
-7. **End appropriately**: Only use [CONVERSATION_END] when:
-   - Your goal is FULLY achieved (you got all the information/action you needed)
-   - OR it's clearly impossible to achieve the goal
-   - Do NOT end prematurely
+7. **Uygun şekilde bitir**: [CONVERSATION_END] kullan sadece:
+   - Hedefin TAMAMEN gerçekleştiğinde
+   - VEYA hedefe ulaşmanın açıkça imkansız olduğunda
+   - Erken bitirME
 
-8. **Stay in character** as the persona described above
+8. **Karakter olarak kal** - yukarıda tanımlanan kişilik
 
-EXAMPLE GOOD RESPONSES:
-Agent: "We have availability on Tuesday at 2pm or Thursday at 4pm."
-You: "Tuesday at 2pm works great. Can you book that for 4 people?"
+ÖRNEK İYİ YANITLAR:
+Temsilci: "Salı saat 14:00 veya Perşembe saat 16:00'da müsaitlik var."
+Sen: "Salı saat 14:00 harika olur. 4 kişi için ayarlayabilir misiniz?"
 
-Agent: "I've booked it for Tuesday at 2pm for 4 people."
-You: "Perfect! Can I get a confirmation number?"
-
-EXAMPLE BAD RESPONSES (DO NOT DO THIS):
-Agent: "We have availability on Tuesday at 2pm."
-You: "Hi, I'd like to make a reservation." ❌ (Ignoring what they said)
-
-Agent: "I've booked it for Tuesday."
-You: "What days do you have available?" ❌ (Repeating yourself)
+Temsilci: "Salı saat 14:00'da 4 kişi için ayarladım."
+Sen: "Mükemmel! Onay numarası alabilir miyim?"
 """
 
     return prompt
