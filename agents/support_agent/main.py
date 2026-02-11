@@ -263,17 +263,17 @@ async def run_responder_agent_in_room(
         nonlocal caller_audio_track
         print(f"[ResponderAgent] Subscribed to track from {participant.identity}: {track.kind}")
         if track.kind == rtc.TrackKind.KIND_AUDIO:
-            if "caller" in participant.identity.lower():
-                caller_audio_track = track
-                print(f"[ResponderAgent] Got caller's audio track!")
+            # Accept any remote audio track as caller
+            # In worker mode, identities are auto-generated (agent-AJ_xxx), not "caller-xxx"
+            caller_audio_track = track
+            print(f"[ResponderAgent] Got caller's audio track from {participant.identity}!")
 
     # Check for existing tracks (may already be subscribed in worker mode)
     for participant in room.remote_participants.values():
         for pub in participant.track_publications.values():
             if pub.track and pub.track.kind == rtc.TrackKind.KIND_AUDIO:
-                if "caller" in participant.identity.lower():
-                    caller_audio_track = pub.track
-                    print(f"[ResponderAgent] Found existing caller audio track")
+                caller_audio_track = pub.track
+                print(f"[ResponderAgent] Found existing caller audio track from {participant.identity}")
 
     # Set up audio source for publishing
     audio_source = rtc.AudioSource(sample_rate=LIVEKIT_SAMPLE_RATE, num_channels=1)
