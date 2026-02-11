@@ -60,3 +60,5 @@ agents/**/test_*.py
 agents/**/SPRINT_*.md
 
 .agents
+/venv/*
+**/venv/

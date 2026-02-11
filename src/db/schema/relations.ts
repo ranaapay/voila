@@ -10,6 +10,7 @@ import { experiments } from "./experiments";
 import { experimentRuns } from "./experiment-runs";
 import { audioUploads } from "./audio-uploads";
 import { livekitSessions } from "./livekit-sessions";
+import { voiceTelemetry } from "./voice-telemetry";
 
 export const agentsRelations = relations(agents, ({ many }) => ({
   testRuns: many(testRuns),
@@ -125,7 +126,7 @@ export const audioUploadsRelations = relations(audioUploads, ({ many }) => ({
 
 export const livekitSessionsRelations = relations(
   livekitSessions,
-  ({ one, many }) => ({
+  ({ one }) => ({
     testRun: one(testRuns, {
       fields: [livekitSessions.testRunId],
       references: [testRuns.id],
@@ -141,6 +142,17 @@ export const livekitSessionsRelations = relations(
     conversation: one(conversations, {
       fields: [livekitSessions.conversationId],
       references: [conversations.id],
+    }),
+    voiceTelemetry: one(voiceTelemetry),
+  })
+);
+
+export const voiceTelemetryRelations = relations(
+  voiceTelemetry,
+  ({ one }) => ({
+    session: one(livekitSessions, {
+      fields: [voiceTelemetry.sessionId],
+      references: [livekitSessions.id],
     }),
   })
 );

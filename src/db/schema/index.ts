@@ -17,6 +17,8 @@ export type {
 } from "./audio-uploads";
 export { livekitSessions } from "./livekit-sessions";
 export type { LiveTranscriptTurn } from "./livekit-sessions";
+export { voiceTelemetry } from "./voice-telemetry";
+export type { TurnTelemetry, SessionTelemetry } from "./voice-telemetry";
 
 export {
   agentsRelations,
@@ -30,4 +32,5 @@ export {
   experimentRunsRelations,
   audioUploadsRelations,
   livekitSessionsRelations,
+  voiceTelemetryRelations,
 } from "./relations";

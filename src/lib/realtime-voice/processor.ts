@@ -14,14 +14,16 @@ import {
   conversations,
   evaluations,
   evaluationScores,
-  metrics,
   agents,
   scenarios,
+  voiceTelemetry,
 } from "@/db/schema";
 import type { TranscriptTurn } from "@/db/schema/conversations";
 import type { LiveTranscriptTurn } from "@/db/schema/livekit-sessions";
 import { eq } from "drizzle-orm";
 import { evaluateConversation, type MetricInput } from "@/lib/evaluation/engine";
+import { calculateSessionSummary, calculateVoilaScore } from "@/lib/evaluation/voila-score";
+import { runVoilaJudge } from "@/lib/evaluation/llm-judge-prompts";
 
 export interface ProcessingResult {
   conversationId: string;
@@ -210,6 +212,57 @@ export async function processCompletedSession(
       costCents: evalResult.totalCostCents,
     })
     .where(eq(conversations.id, conversation.id));
+
+  // === Voila Score Calculation ===
+  try {
+    const telemetryRecord = await db.query.voiceTelemetry.findFirst({
+      where: eq(voiceTelemetry.sessionId, sessionId),
+    });
+
+    if (telemetryRecord && telemetryRecord.turnTelemetry && telemetryRecord.turnTelemetry.length > 0) {
+      console.log(`[Processor] Calculating Voila Score for session ${sessionId}`);
+
+      // Calculate session summary from turn data
+      const sessionSummary = calculateSessionSummary(telemetryRecord.turnTelemetry);
+
+      // Save session summary
+      await db.update(voiceTelemetry)
+        .set({ sessionTelemetry: sessionSummary, updatedAt: new Date() })
+        .where(eq(voiceTelemetry.id, telemetryRecord.id));
+
+      // Build transcript from turn data for LLM judge
+      const voilaTranscript = telemetryRecord.turnTelemetry
+        .map(t => `${t.speaker}: ${t.transcript}`)
+        .join('\n');
+
+      // Get scenario goal
+      const goal = scenario?.goal || scenario?.description || "Assist the caller";
+
+      const llmScoresRaw = await runVoilaJudge(voilaTranscript, goal);
+
+      // Convert LLM scores from 0-10 to 0-100 scale (calculateVoilaScore expects 0-100)
+      const llmScores = {
+        taskSuccess: llmScoresRaw.taskSuccess * 10,
+        errorRecovery: llmScoresRaw.errorRecovery * 10,
+        languageQuality: llmScoresRaw.languageQuality * 10,
+        empathy: llmScoresRaw.empathy * 10,
+      };
+
+      // Calculate final Voila Score
+      const voilaScore = calculateVoilaScore(sessionSummary, llmScores);
+      console.log(`[Processor] Voila Score: ${voilaScore.overall} (${voilaScore.grade})`);
+
+      // Save Voila Score
+      await db.update(voiceTelemetry)
+        .set({ voilaScore: voilaScore, updatedAt: new Date() })
+        .where(eq(voiceTelemetry.id, telemetryRecord.id));
+    } else {
+      console.log(`[Processor] No telemetry data for session ${sessionId}, skipping Voila Score`);
+    }
+  } catch (error) {
+    console.error(`[Processor] Error calculating Voila Score:`, error);
+    // Don't fail the session - Voila Score is additive
+  }
 
   return {
     conversationId: conversation.id,

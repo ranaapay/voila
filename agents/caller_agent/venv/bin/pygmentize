@@ -1,4 +1,4 @@
-#!/Users/ranapaycenesiz/voila/agents/caller_agent/venv/bin/python3.11
+#!/Users/oguzhans/Documents/Projects/voila/agents/caller_agent/venv/bin/python3.14
 import sys
 from pygments.cmdline import main
 if __name__ == '__main__':
