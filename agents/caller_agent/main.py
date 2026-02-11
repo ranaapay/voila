@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import io
 import os
+import signal
 import sys
 import time
 import wave
@@ -35,7 +36,20 @@ from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
 from livekit.agents.voice import AgentSession
 from livekit.plugins import deepgram, silero
+from livekit.agents.vad import VADEventType
 from openai import AsyncOpenAI
+
+# Add parent directory to path to import shared modules
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from shared.constants import (
+    LIVEKIT_SAMPLE_RATE,
+    TTS_SAMPLE_RATE,
+    SILERO_MIN_SILENCE_DURATION,
+    SILERO_MIN_SPEECH_DURATION,
+    SILERO_PREFIX_PADDING_DURATION,
+    SILERO_ACTIVATION_THRESHOLD,
+)
+from shared.turn_manager import TurnManager
 
 from config import Config
 from conversation_manager import ConversationManager
@@ -142,6 +156,8 @@ class CallerAgent:
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
         self.session_audio: list[bytes] = []  # Collect all TTS audio for session recording
+        self.conversation_audio: list[bytes] = []  # Full conversation (both sides) at LiveKit rate
+        self.tts_sample_rate: int = TTS_SAMPLE_RATE  # Updated when first TTS chunk arrives
 
         # Initialize OpenAI client pointing to Groq
         self.llm_client = AsyncOpenAI(
@@ -226,10 +242,6 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
 
     # State for conversation loop
     agent_audio_track: rtc.RemoteAudioTrack | None = None
-    audio_buffer: list[rtc.AudioFrame] = []
-    is_agent_speaking = False
-    silence_frames = 0
-    SILENCE_THRESHOLD = 15  # ~300ms of silence at 20ms frames (faster response)
 
     # Connect to LiveKit room
     print(f"[CallerAgent] Connecting to room: {scenario.room_name}")
@@ -362,42 +374,75 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
     # Set up audio stream to receive agent's audio
     audio_stream = rtc.AudioStream(agent_audio_track)
 
+    # Initialize Silero VAD
+    print("[CallerAgent] Loading Silero VAD...")
+    vad = silero.VAD.load(
+        min_silence_duration=SILERO_MIN_SILENCE_DURATION,
+        min_speech_duration=SILERO_MIN_SPEECH_DURATION,
+        prefix_padding_duration=SILERO_PREFIX_PADDING_DURATION,
+        activation_threshold=SILERO_ACTIVATION_THRESHOLD,
+    )
+    vad_stream = vad.stream()
+    print("[CallerAgent] Silero VAD loaded")
+
+    # Initialize turn manager
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=200)
+
+    # Handle SIGTERM gracefully so we can save recordings before exit
+    shutdown_event = asyncio.Event()
+
+    def on_sigterm():
+        print("[CallerAgent] Received SIGTERM, shutting down gracefully...")
+        shutdown_event.set()
+
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, on_sigterm)
+
+    # Background task: feed audio frames from LiveKit to VAD
+    # Also collects all received audio for full conversation recording
+    async def feed_vad():
+        async for frame_event in audio_stream:
+            frame = frame_event.frame
+            agent.conversation_audio.append(bytes(frame.data))
+            vad_stream.push_frame(frame)
+            if shutdown_event.is_set():
+                break
+        vad_stream.end_input()
+
+    feed_task = asyncio.create_task(feed_vad())
+
     print("[CallerAgent] Listening for agent's response...")
 
-    # Conversation loop - listen to agent, transcribe, respond
-    async for frame_event in audio_stream:
-        frame = frame_event.frame
+    # Conversation loop - process VAD events instead of raw frames
+    try:
+        async for vad_event in vad_stream:
+            if shutdown_event.is_set():
+                print("[CallerAgent] Shutdown requested, ending conversation")
+                break
 
-        # Detect if this frame contains speech (simple energy-based VAD)
-        samples = np.frombuffer(frame.data, dtype=np.int16)
-        energy = np.sqrt(np.mean(samples.astype(np.float32) ** 2))
-
-        if energy > 300:  # Speech detected (lowered threshold for better sensitivity)
-            is_agent_speaking = True
-            silence_frames = 0
-            audio_buffer.append(frame)
-        elif is_agent_speaking:
-            silence_frames += 1
-            audio_buffer.append(frame)
-
-            # End of utterance detected
-            if silence_frames >= SILENCE_THRESHOLD:
+            if vad_event.type == VADEventType.START_OF_SPEECH:
+                print(f"[CallerAgent] VAD: Speech started (prob={vad_event.probability:.2f})")
                 agent.latency_tracker.mark("utterance_detected")
-                print(
-                    f"[CallerAgent] Agent finished speaking, "
-                    f"collected {len(audio_buffer)} frames"
-                )
+                turn_manager.on_other_speech_start()
 
-                # Transcribe the collected audio
+            elif vad_event.type == VADEventType.END_OF_SPEECH:
+                speech_duration = vad_event.speech_duration
+                print(f"[CallerAgent] VAD: Speech ended ({speech_duration:.1f}s)")
+                turn_manager.on_other_speech_end()
+
+                # Wait for post-silence period before responding
+                if not await turn_manager.wait_for_turn():
+                    continue
+
+                # Transcribe using the accumulated speech frames from VAD
                 agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(audio_buffer, config)
+                agent_text = await transcribe_audio(vad_event.frames, config)
                 agent.latency_tracker.mark("stt_complete")
 
                 if agent_text:
                     print(f"[CallerAgent] Agent said: {agent_text}")
                     await agent.conv_manager.report_turn("agent", agent_text)
 
-                    # Check if conversation should end (from API 400 or max turns)
+                    # Check if conversation should end
                     if agent.conv_manager.ended:
                         print("[CallerAgent] Session ended by API, stopping")
                         break
@@ -405,12 +450,12 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
                         print("[CallerAgent] Max turns reached, ending")
                         break
 
-                    # Generate and speak response (LLM timing is inside generate_response)
+                    # Generate and speak response
                     response = await agent.generate_response(agent_text)
                     print(f"[CallerAgent] Responding: {response}")
 
-                    # Speak response (TTS timing is inside speak function)
                     await speak(agent, audio_source, response)
+                    turn_manager.on_self_speech_end()
                     await agent.conv_manager.report_turn("caller", response)
 
                     # Log latency breakdown for this turn
@@ -420,42 +465,57 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
                     if agent.conv_manager.ended or agent.conv_manager.should_end:
                         print(f"[CallerAgent] Ending after turn: ended={agent.conv_manager.ended}, should_end={agent.conv_manager.should_end}")
                         break
+    finally:
+        # Clean up VAD resources
+        feed_task.cancel()
+        try:
+            await feed_task
+        except asyncio.CancelledError:
+            pass
+        await vad_stream.aclose()
 
-                # Reset state
-                audio_buffer = []
-                is_agent_speaking = False
-                silence_frames = 0
+        # Log turn metrics
+        print(f"[CallerAgent] Turn metrics: {turn_manager.get_metrics()}")
 
-        # Check if we should end
-        if agent.conv_manager.ended or agent.conv_manager.should_end:
-            break
+        # Save full conversation recording (received audio at LiveKit 48kHz rate)
+        if agent.conversation_audio:
+            debug_dir = os.path.join(os.getcwd(), "debug_audio")
+            os.makedirs(debug_dir, exist_ok=True)
+            conv_filename = f"{debug_dir}/conversation_{agent.session_id[:8]}.wav"
+            combined_recv = b"".join(agent.conversation_audio)
+            wav_buffer = io.BytesIO()
+            with wave.open(wav_buffer, "wb") as wav_file:
+                wav_file.setnchannels(1)
+                wav_file.setsampwidth(2)
+                wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
+                wav_file.writeframes(combined_recv)
+            with open(conv_filename, "wb") as f:
+                f.write(wav_buffer.getvalue())
+            duration = len(combined_recv) / (LIVEKIT_SAMPLE_RATE * 2)
+            print(f"[CallerAgent] Saved conversation recording: {conv_filename} (~{duration:.1f}s)")
 
-    print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
+        # Upload full conversation recording to Cloudinary
+        if is_cloudinary_configured() and agent.conversation_audio:
+            try:
+                combined_conv = b"".join(agent.conversation_audio)
+                duration_secs = len(combined_conv) / (LIVEKIT_SAMPLE_RATE * 2)
+                print(f"[CallerAgent] Uploading conversation recording (~{duration_secs:.1f}s)...")
+                wav_buffer = io.BytesIO()
+                with wave.open(wav_buffer, "wb") as wav_file:
+                    wav_file.setnchannels(1)
+                    wav_file.setsampwidth(2)
+                    wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
+                    wav_file.writeframes(combined_conv)
+                wav_data = wav_buffer.getvalue()
+                upload_result = await upload_audio(wav_data, agent.session_id, role="caller_conversation")
+                if upload_result:
+                    print(f"[CallerAgent] Conversation recording uploaded: {upload_result.get('secure_url')}")
+            except Exception as e:
+                print(f"[CallerAgent] Failed to upload conversation recording: {e}")
 
-    # Upload complete session recording to Cloudinary
-    if is_cloudinary_configured() and agent.session_audio:
-        print(f"[CallerAgent] Uploading session recording ({len(agent.session_audio)} utterances)...")
-        combined_pcm = b"".join(agent.session_audio)
-
-        # Create WAV with proper header
-        wav_buffer = io.BytesIO()
-        with wave.open(wav_buffer, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)  # 16-bit
-            wav_file.setframerate(24000)
-            wav_file.writeframes(combined_pcm)
-
-        wav_data = wav_buffer.getvalue()
-        duration_secs = len(combined_pcm) / (24000 * 2)  # 24kHz, 16-bit mono
-        print(f"[CallerAgent] Session audio: {len(wav_data)} bytes, ~{duration_secs:.1f} seconds")
-
-        upload_result = await upload_audio(wav_data, agent.session_id, role="caller_session")
-        if upload_result:
-            print(f"[CallerAgent] Session recording uploaded: {upload_result.get('secure_url')}")
-
-    # Cleanup
-    await room.disconnect()
-    print("[CallerAgent] Disconnected from room")
+        # Cleanup
+        await room.disconnect()
+        print("[CallerAgent] Disconnected from room")
 
 
 async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
@@ -544,9 +604,9 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, targ
         if num_channels == 2:
             samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
     else:
-        # Raw PCM: assume 24kHz mono int16 (Freya TTS native format)
+        # Raw PCM: use TTS native rate (16kHz mono int16)
         samples = np.frombuffer(wav_data, dtype=np.int16)
-        sample_rate = 24000
+        sample_rate = TTS_SAMPLE_RATE
 
     # Resample if needed (audio_source expects 24kHz)
     if sample_rate != target_rate:
@@ -617,6 +677,9 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
         agent.latency_tracker.mark("tts_complete")
         agent.latency_tracker.mark("audio_publish_complete")
 
+        # Update sample rate from TTS API response
+        agent.tts_sample_rate = agent.tts.last_sample_rate
+
         # Save audio for debugging if DEBUG_AUDIO is set
         if os.environ.get("DEBUG_AUDIO") and all_audio:
             debug_dir = os.path.join(os.getcwd(), "debug_audio")
@@ -633,22 +696,29 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
                     f.write(raw_audio)
             else:
                 # It's raw PCM - create WAV file with proper header
-                # Freya TTS returns 24kHz mono 16-bit audio
                 with wave.open(filename, "wb") as wav_file:
                     wav_file.setnchannels(1)
                     wav_file.setsampwidth(2)  # 16-bit
-                    wav_file.setframerate(24000)
+                    wav_file.setframerate(agent.tts_sample_rate)
                     wav_file.writeframes(raw_audio)
 
-            print(f"[CallerAgent] Saved debug audio: {filename} ({len(raw_audio)} bytes)")
+            print(f"[CallerAgent] Saved debug audio: {filename} ({len(raw_audio)} bytes, {agent.tts_sample_rate}Hz)")
 
         # Collect audio for session-wide recording (uploaded at end)
         if all_audio:
             raw_audio = b"".join(all_audio)
-            # Strip WAV header if present (we'll add one header at the end)
             if raw_audio[:4] == b"RIFF":
-                raw_audio = raw_audio[44:]  # Skip WAV header
-            agent.session_audio.append(raw_audio)
+                # Extract sample rate from WAV header before stripping
+                try:
+                    wav_reader = wave.open(io.BytesIO(raw_audio), "rb")
+                    agent.tts_sample_rate = wav_reader.getframerate()
+                    pcm_data = wav_reader.readframes(wav_reader.getnframes())
+                    wav_reader.close()
+                    agent.session_audio.append(pcm_data)
+                except Exception:
+                    agent.session_audio.append(raw_audio[44:])
+            else:
+                agent.session_audio.append(raw_audio)
 
         print(f"[CallerAgent] Published {total_samples} samples of audio (streaming)")
 

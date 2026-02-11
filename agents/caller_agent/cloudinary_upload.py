@@ -111,6 +111,7 @@ async def upload_session_recording(
     session_id: str,
     audio_chunks: list[bytes],
     role: str = "caller",
+    sample_rate: int = 16000,
 ) -> Optional[dict]:
     """
     Combine audio chunks and upload to Cloudinary.
@@ -119,6 +120,7 @@ async def upload_session_recording(
         session_id: Session ID
         audio_chunks: List of audio byte chunks
         role: "caller" or "agent"
+        sample_rate: Sample rate of the audio
 
     Returns:
         Upload result or None
@@ -138,7 +140,7 @@ async def upload_session_recording(
         with wave.open(wav_buffer, "wb") as wav_file:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)  # 16-bit
-            wav_file.setframerate(24000)
+            wav_file.setframerate(sample_rate)
             wav_file.writeframes(combined)
 
         combined = wav_buffer.getvalue()
