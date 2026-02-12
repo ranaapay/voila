@@ -66,11 +66,15 @@ class ResponderAgent:
         self.config = config
         self.conversation_history = [{"role": "system", "content": system_prompt}]
 
+        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
+        self.http_client = httpx.AsyncClient(timeout=30.0)
+
         # Initialize clients
         self.tts = FalAITTS(
             model=config.get("fal_tts_model", "freya-mypsdi253hbk/freya-tts/stream"),
             voice="ali",
             api_key=config["fal_api_key"],
+            http_client=self.http_client,
         )
 
         self.turn_count = 0
@@ -79,6 +83,14 @@ class ResponderAgent:
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000) -> str:
         """Transcribe audio using Freya STT (fal.ai)."""
         try:
+            # Downsample to 16kHz for Whisper (trained on 16kHz audio)
+            if sample_rate != 16000:
+                from scipy.signal import resample as scipy_resample
+                samples_arr = np.frombuffer(audio_data, dtype=np.int16)
+                target_len = int(len(samples_arr) * 16000 / sample_rate)
+                audio_data = scipy_resample(samples_arr.astype(np.float64), target_len).astype(np.int16).tobytes()
+                sample_rate = 16000
+
             # Create WAV file in memory
             wav_buffer = io.BytesIO()
             with wave.open(wav_buffer, "wb") as wav_file:
@@ -89,24 +101,23 @@ class ResponderAgent:
 
             wav_bytes = wav_buffer.getvalue()
 
-            async with httpx.AsyncClient() as client:
-                response = await client.post(
-                    "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
-                    headers={
-                        "Authorization": f"Key {self.config['fal_api_key']}",
-                    },
-                    files={"file": ("audio.wav", wav_bytes, "audio/wav")},
-                    data={
-                        "model": "whisper-trt",
-                        "language": "tr",
-                        "response_format": "json",
-                    },
-                    timeout=30.0,
-                )
-                response.raise_for_status()
-                result = response.json()
+            response = await self.http_client.post(
+                "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
+                headers={
+                    "Authorization": f"Key {self.config['fal_api_key']}",
+                },
+                files={"file": ("audio.wav", wav_bytes, "audio/wav")},
+                data={
+                    "model": "whisper-trt",
+                    "language": "tr",
+                    "response_format": "json",
+                },
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            result = response.json()
 
-                print(f"[ResponderAgent] Freya STT response: {result}")
+            print(f"[ResponderAgent] Freya STT response: {result}")
 
             transcript = result.get("text", "")
             print(f"[ResponderAgent] Extracted transcript: '{transcript}'")
@@ -120,36 +131,34 @@ class ResponderAgent:
         self.conversation_history.append({"role": "user", "content": caller_message})
         self.turn_count += 1
 
-        # Format conversation history for fal.ai OpenRouter
-        parts = []
+        # Build messages array for OpenAI-compatible endpoint
+        messages = []
         for msg in self.conversation_history:
-            if msg["role"] == "user":
-                parts.append(f"User: {msg['content']}")
-            elif msg["role"] == "assistant":
-                parts.append(f"Assistant: {msg['content']}")
+            messages.append({"role": msg["role"], "content": msg["content"]})
 
         llm_model = self.config.get("llm_model", "openai/gpt-4o-mini")
 
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://fal.run/openrouter/router",
-                headers={
-                    "Authorization": f"Key {self.config['fal_api_key']}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "prompt": "\n".join(parts),
-                    "system_prompt": self.system_prompt,
-                    "model": llm_model,
-                    "max_tokens": 150,
-                    "temperature": 0.7,
-                },
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            result = response.json()
+        response = await self.http_client.post(
+            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Key {self.config['fal_api_key']}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": llm_model,
+                "messages": messages,
+                "max_tokens": 150,
+                "temperature": 0.7,
+            },
+        )
+        response.raise_for_status()
+        result = response.json()
 
-        assistant_response = result.get("output", "")
+        # Parse response: OpenAI format (choices) with fallback to fal format (output)
+        if "choices" in result and result["choices"]:
+            assistant_response = result["choices"][0].get("message", {}).get("content", "")
+        else:
+            assistant_response = result.get("output", "")
         self.conversation_history.append({"role": "assistant", "content": assistant_response})
 
         return assistant_response
@@ -168,11 +177,12 @@ class ResponderAgent:
         return self.turn_count >= self.max_turns
 
 
-async def fetch_agent_config(session_id: str, api_url: str) -> dict:
+async def fetch_agent_config(session_id: str, api_url: str, http_client: httpx.AsyncClient | None = None) -> dict:
     """Fetch agent configuration from Voila API."""
     url = f"{api_url}/api/realtime/agent/config"
 
-    async with httpx.AsyncClient() as client:
+    client = http_client or httpx.AsyncClient(timeout=30.0)
+    try:
         response = await client.get(
             url,
             params={"sessionId": session_id},
@@ -180,9 +190,12 @@ async def fetch_agent_config(session_id: str, api_url: str) -> dict:
         )
         response.raise_for_status()
         return response.json()
+    finally:
+        if not http_client:
+            await client.aclose()
 
 
-async def report_turn(session_id: str, api_url: str, role: str, content: str) -> dict:
+async def report_turn(session_id: str, api_url: str, role: str, content: str, http_client: httpx.AsyncClient | None = None) -> dict:
     """Report a conversation turn to Voila.
 
     Returns:
@@ -191,7 +204,8 @@ async def report_turn(session_id: str, api_url: str, role: str, content: str) ->
     url = f"{api_url}/api/realtime/agent/transcript"
 
     try:
-        async with httpx.AsyncClient() as client:
+        client = http_client or httpx.AsyncClient(timeout=10.0)
+        try:
             response = await client.post(
                 url,
                 json={
@@ -214,17 +228,21 @@ async def report_turn(session_id: str, api_url: str, role: str, content: str) ->
 
             response.raise_for_status()
             return response.json()
+        finally:
+            if not http_client:
+                await client.aclose()
 
     except Exception as e:
         print(f"[ResponderAgent] Failed to report turn: {e}")
         return {"status": "error", "reason": str(e)}
 
 
-async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> None:
+async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
     """Report per-turn telemetry to Voila for Voila Score calculation."""
     url = f"{api_url}/api/realtime/telemetry"
     try:
-        async with httpx.AsyncClient() as client:
+        client = http_client or httpx.AsyncClient(timeout=10.0)
+        try:
             response = await client.post(
                 url,
                 json={"sessionId": session_id, "turnTelemetry": turn_data},
@@ -232,6 +250,9 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> No
             )
             if response.status_code != 200:
                 print(f"[ResponderAgent] Telemetry report failed: {response.status_code}")
+        finally:
+            if not http_client:
+                await client.aclose()
     except Exception as e:
         print(f"[ResponderAgent] Failed to report telemetry: {e}")
 
@@ -430,7 +451,7 @@ async def run_responder_agent_in_room(
 
                 if caller_text:
                     print(f"[ResponderAgent] Caller said: {caller_text}")
-                    turn_result = await report_turn(session_id, config["voila_api_url"], "caller", caller_text)
+                    turn_result = await report_turn(session_id, config["voila_api_url"], "caller", caller_text, http_client=agent.http_client)
 
                     # Compute VAD timing (used later in agent telemetry)
                     vad_start_ms = (vad_start_ts - session_start) * 1000
@@ -453,7 +474,7 @@ async def run_responder_agent_in_room(
                     response = await agent.generate_response(caller_text)
                     llm_end_ts = time.time()
                     print(f"[ResponderAgent] Responding: {response}")
-                    turn_result = await report_turn(session_id, config["voila_api_url"], "agent", response)
+                    turn_result = await report_turn(session_id, config["voila_api_url"], "agent", response, http_client=agent.http_client)
 
                     # Check if session has ended after agent response
                     if turn_result.get("status") == "ended":
@@ -482,12 +503,11 @@ async def run_responder_agent_in_room(
                                     samples = np.frombuffer(audio_chunk, dtype=np.int16)
                                     src_rate = TTS_SAMPLE_RATE
 
-                                # Resample to 48kHz if needed
+                                # Resample to 48kHz if needed (sinc interpolation for quality)
                                 if src_rate != TARGET_RATE:
-                                    orig_len = len(samples)
-                                    target_len = int(orig_len * TARGET_RATE / src_rate)
-                                    indices = np.linspace(0, orig_len - 1, target_len)
-                                    samples = np.interp(indices, np.arange(orig_len), samples).astype(np.int16)
+                                    from scipy.signal import resample
+                                    target_len = int(len(samples) * TARGET_RATE / src_rate)
+                                    samples = resample(samples.astype(np.float64), target_len).astype(np.int16)
 
                                 # Publish as 20ms frames
                                 for i in range(0, len(samples), FRAME_SIZE):
@@ -545,7 +565,7 @@ async def run_responder_agent_in_room(
                         "overlapWithPrevMs": 0,
                         "gapFromPrevMs": 0,
                         "wasInterruption": False,
-                    })
+                    }, http_client=agent.http_client)
                     turn_index += 1
                     prev_turn_end_ms = playback_end_ms
 
@@ -564,6 +584,9 @@ async def run_responder_agent_in_room(
 
         # Log turn metrics
         print(f"[ResponderAgent] Turn metrics: {turn_manager.get_metrics()}")
+
+        # Close shared HTTP client
+        await agent.http_client.aclose()
 
     print("[ResponderAgent] Conversation ended")
 

@@ -157,10 +157,14 @@ class CallerAgent:
         self.latency_tracker = LatencyTracker()
         self.tts_sample_rate: int = TTS_SAMPLE_RATE  # Updated when first TTS chunk arrives
 
+        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
+        self.http_client = httpx.AsyncClient(timeout=30.0)
+
         # Initialize TTS
         self.tts = FalAITTS(
             model=config.fal_tts_model,
             api_key=config.fal_api_key,
+            http_client=self.http_client,
         )
 
     async def generate_response(self, agent_message: str) -> str:
@@ -168,40 +172,42 @@ class CallerAgent:
         # Add agent message to history
         self.conversation_history.append({"role": "user", "content": agent_message})
 
-        # Format conversation history for fal.ai OpenRouter
-        parts = []
+        # Build messages array for OpenAI-compatible endpoint
+        messages = [
+            {"role": "system", "content": self.system_prompt}
+        ]
         for msg in self.conversation_history:
-            if msg["role"] == "user":
-                parts.append(f"User: {msg['content']}")
-            elif msg["role"] == "assistant":
-                parts.append(f"Assistant: {msg['content']}")
+            messages.append({"role": msg["role"], "content": msg["content"]})
 
-        # Add reminder about the last thing said
-        last_msg = self.conversation_history[-1]["content"]
-        parts.append(f"User: Hatırla: Temsilci az önce şunu söyledi: \"{last_msg}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla.")
+        # Keep the focus reminder as a final user message (helps model focus on latest turn)
+        messages.append({
+            "role": "user",
+            "content": f"Hatırla: Temsilci az önce şunu söyledi: \"{agent_message}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla."
+        })
 
         self.latency_tracker.mark("llm_start")
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://fal.run/openrouter/router",
-                headers={
-                    "Authorization": f"Key {self.config.fal_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "prompt": "\n".join(parts),
-                    "system_prompt": self.system_prompt,
-                    "model": self.config.llm_model,
-                    "max_tokens": 100,
-                    "temperature": 0.8,
-                },
-                timeout=30.0,
-            )
-            response.raise_for_status()
-            result = response.json()
+        response = await self.http_client.post(
+            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Key {self.config.fal_api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": self.config.llm_model,
+                "messages": messages,
+                "max_tokens": 150,
+                "temperature": 0.7,
+            },
+        )
+        response.raise_for_status()
+        result = response.json()
         self.latency_tracker.mark("llm_complete")
 
-        caller_response = result.get("output", "")
+        # Parse response: OpenAI format (choices) with fallback to fal format (output)
+        if "choices" in result and result["choices"]:
+            caller_response = result["choices"][0].get("message", {}).get("content", "")
+        else:
+            caller_response = result.get("output", "")
 
         # Check for conversation end marker
         if self.conv_manager.check_end_marker(caller_response):
@@ -215,11 +221,12 @@ class CallerAgent:
         return caller_response
 
 
-async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> None:
+async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
     """Report per-turn telemetry to Voila for Voila Score calculation."""
     url = f"{api_url}/api/realtime/telemetry"
     try:
-        async with httpx.AsyncClient() as client:
+        client = http_client or httpx.AsyncClient(timeout=10.0)
+        try:
             response = await client.post(
                 url,
                 json={"sessionId": session_id, "turnTelemetry": turn_data},
@@ -227,6 +234,9 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> No
             )
             if response.status_code != 200:
                 print(f"[CallerAgent] Telemetry report failed: {response.status_code}")
+        finally:
+            if not http_client:
+                await client.aclose()
     except Exception as e:
         print(f"[CallerAgent] Failed to report telemetry: {e}")
 
@@ -419,7 +429,7 @@ async def run_caller_agent_in_room(
             "responseText": scenario.initial_message,
             "responseTokens": 0,
             "overlapWithPrevMs": 0, "gapFromPrevMs": 0, "wasInterruption": False,
-        })
+        }, http_client=agent.http_client)
         turn_index += 1
         prev_turn_end_ms = initial_end_ms
 
@@ -449,7 +459,7 @@ async def run_caller_agent_in_room(
                 # Transcribe using the accumulated speech frames from VAD
                 stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(vad_event.frames, config)
+                agent_text = await transcribe_audio(vad_event.frames, config, http_client=agent.http_client)
                 stt_end_ts = time.time()
                 agent.latency_tracker.mark("stt_complete")
 
@@ -521,7 +531,7 @@ async def run_caller_agent_in_room(
                         "overlapWithPrevMs": 0,
                         "gapFromPrevMs": round(gap_ms),
                         "wasInterruption": False,
-                    })
+                    }, http_client=agent.http_client)
                     turn_index += 1
                     prev_turn_end_ms = tts_end_ms
 
@@ -540,6 +550,9 @@ async def run_caller_agent_in_room(
 
         # Log turn metrics
         print(f"[CallerAgent] Turn metrics: {turn_manager.get_metrics()}")
+
+        # Close shared HTTP client
+        await agent.http_client.aclose()
 
     print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
 
@@ -586,13 +599,14 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
         print("[CallerAgent] Disconnected from room")
 
 
-async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
+async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config, http_client: httpx.AsyncClient | None = None) -> str:
     """
     Transcribe audio frames using Freya STT (fal.ai).
 
     Args:
         frames: List of audio frames to transcribe
         config: Configuration with API keys
+        http_client: Optional shared HTTP client
 
     Returns:
         Transcribed text
@@ -607,6 +621,14 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
         # Get sample rate from first frame
         sample_rate = frames[0].sample_rate
 
+        # Downsample to 16kHz for Whisper (trained on 16kHz audio)
+        if sample_rate != 16000:
+            from scipy.signal import resample as scipy_resample
+            samples_arr = np.frombuffer(pcm_data, dtype=np.int16)
+            target_len = int(len(samples_arr) * 16000 / sample_rate)
+            pcm_data = scipy_resample(samples_arr.astype(np.float64), target_len).astype(np.int16).tobytes()
+            sample_rate = 16000
+
         # Convert to WAV format
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
@@ -618,9 +640,8 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
         wav_data = wav_buffer.getvalue()
 
         # Send to Freya STT
-        import httpx
-
-        async with httpx.AsyncClient() as client:
+        client = http_client or httpx.AsyncClient(timeout=30.0)
+        try:
             response = await client.post(
                 "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
                 headers={
@@ -636,6 +657,9 @@ async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config) -> str:
             )
             response.raise_for_status()
             result = response.json()
+        finally:
+            if not http_client:
+                await client.aclose()
 
         transcript = result.get("text", "")
         return transcript.strip()
@@ -677,15 +701,11 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agen
         samples = np.frombuffer(wav_data, dtype=np.int16)
         sample_rate = agent.tts_sample_rate
 
-    # Resample if needed
+    # Resample if needed (sinc interpolation for quality)
     if sample_rate != target_rate:
-        # Simple linear interpolation resampling
-        original_length = len(samples)
-        target_length = int(original_length * target_rate / sample_rate)
-        indices = np.linspace(0, original_length - 1, target_length)
-        samples = np.interp(indices, np.arange(original_length), samples).astype(
-            np.int16
-        )
+        from scipy.signal import resample
+        target_length = int(len(samples) * target_rate / sample_rate)
+        samples = resample(samples.astype(np.float64), target_length).astype(np.int16)
 
     # Push audio in chunks (20ms frames = 960 samples at 48kHz)
     frame_size = int(target_rate * 0.02)  # 20ms worth of samples
