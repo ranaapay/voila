@@ -110,11 +110,35 @@ export function extractR2Key(recordingUrl: string): string {
 }
 
 /**
- * Download an egress recording by its recordingUrl (full URL or bare key).
+ * Download a file from a public URL to a temp file via HTTP fetch.
+ */
+async function downloadViaHttp(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP download failed (${response.status}): ${url}`);
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+
+  const tempDir = os.tmpdir();
+  const parsedUrl = new URL(url);
+  const ext = path.extname(parsedUrl.pathname) || ".ogg";
+  const tempPath = path.join(tempDir, `voila-egress-${Date.now()}${ext}`);
+
+  fs.writeFileSync(tempPath, buffer);
+  return tempPath;
+}
+
+/**
+ * Download an egress recording by its recordingUrl.
+ * If it's a public URL (http/https), downloads via HTTP directly.
+ * If it's a bare R2 key, downloads via the S3 API.
  */
 export async function downloadEgressByUrl(recordingUrl: string): Promise<string> {
-  const key = extractR2Key(recordingUrl);
-  return downloadEgressRecording(key);
+  if (recordingUrl.startsWith("http://") || recordingUrl.startsWith("https://")) {
+    return downloadViaHttp(recordingUrl);
+  }
+  return downloadEgressRecording(recordingUrl);
 }
 
 /**

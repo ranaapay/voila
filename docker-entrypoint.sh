@@ -9,4 +9,4 @@ echo "[entrypoint] Running startup migrations..."
 su -s /bin/sh nextjs -c "node migrate.mjs" || echo "[entrypoint] Migration warning (non-fatal)"
 
 # Run the app as nextjs user
-exec su -s /bin/sh nextjs -c "node server.js"
+exec su -s /bin/sh nextjs -c "HOSTNAME=0.0.0.0 PORT=3000 node server.js"
