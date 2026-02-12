@@ -26,6 +26,15 @@ const GENERIC_GOAL_PHRASES = [
   'speak with',
   'get information',
   'find information',
+  // Turkish
+  'yardım almak',
+  'soru sormak',
+  'öğrenmek',
+  'bilgi almak',
+  'konuşmak',
+  'bilgi edinmek',
+  'iletişime geçmek',
+  'danışmak',
 ]
 
 // Placeholder patterns that should not appear in generated scenarios
@@ -38,6 +47,10 @@ const PLACEHOLDER_PATTERNS = [
   /<.*?>/,
   /\[your .+?\]/i,
   /xxx+/i,
+  // Turkish
+  /YAPILACAK/i,
+  /\[sizin .+?\]/i,
+  /\[buraya .+?\]/i,
 ]
 
 // ---------------------------------------------------------------------------
@@ -178,6 +191,12 @@ function isGenericPersona(persona: string): boolean {
     /^a user who/i,
     /^a person who/i,
     /^someone who/i,
+    // Turkish
+    /^bir müşteri/i,
+    /^bir kullanıcı/i,
+    /^bir kişi/i,
+    /^biri(si)?\s/i,
+    /^bir arayan/i,
   ]
 
   return genericPatterns.some(pattern => pattern.test(persona.trim()))
@@ -214,6 +233,18 @@ function isMeasurableSuccessCriteria(criteria: string): boolean {
     'complete',
     'resolve',
     'verify',
+    // Turkish
+    'onaylar',
+    'sağlar',
+    'açıklar',
+    'önerir',
+    'kabul eder',
+    'özür diler',
+    'tamamlar',
+    'çözer',
+    'doğrular',
+    'bildirir',
+    'yönlendirir',
   ]
 
   const lowerCriteria = criteria.toLowerCase()
