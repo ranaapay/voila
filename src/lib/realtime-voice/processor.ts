@@ -33,6 +33,15 @@ import {
   cleanupTempFile,
 } from "@/lib/audio/r2-client";
 
+function canDownloadRecording(recordingUrl: string): boolean {
+  // Public URLs can always be downloaded via HTTP
+  if (recordingUrl.startsWith("http://") || recordingUrl.startsWith("https://")) {
+    return true;
+  }
+  // Bare R2 keys require S3 API config
+  return isR2Configured();
+}
+
 export interface ProcessingResult {
   conversationId: string;
   evaluationId: string;
@@ -152,7 +161,7 @@ export async function processCompletedSession(
   let audioFeatures: AudioFeatures | null = null;
   let tempFilePath: string | null = null;
 
-  if (session.recordingUrl && isR2Configured()) {
+  if (session.recordingUrl && canDownloadRecording(session.recordingUrl)) {
     try {
       console.log(`[Processor] Downloading egress recording: ${session.recordingUrl}`);
       tempFilePath = await downloadEgressByUrl(session.recordingUrl);

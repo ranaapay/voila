@@ -6,20 +6,15 @@ import { isR2Configured, getPresignedUrl, extractR2Key } from "@/lib/audio/r2-cl
 
 /**
  * GET /api/egress/[sessionId]/audio
- * Redirects to a pre-signed R2 URL for the egress recording.
+ * Redirects to the egress recording URL.
+ * If recordingUrl is already a public URL, redirects directly.
+ * If it's a bare R2 key, generates a pre-signed URL.
  */
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> }
 ) {
   const { sessionId } = await params;
-
-  if (!isR2Configured()) {
-    return NextResponse.json(
-      { error: "R2 storage is not configured" },
-      { status: 503 }
-    );
-  }
 
   const session = await db.query.livekitSessions.findFirst({
     where: eq(livekitSessions.id, sessionId),
@@ -36,6 +31,19 @@ export async function GET(
     return NextResponse.json(
       { error: "No egress recording available for this session" },
       { status: 404 }
+    );
+  }
+
+  // If it's already a public URL, redirect directly
+  if (session.recordingUrl.startsWith("http://") || session.recordingUrl.startsWith("https://")) {
+    return NextResponse.redirect(session.recordingUrl);
+  }
+
+  // Otherwise it's a bare R2 key — generate a pre-signed URL
+  if (!isR2Configured()) {
+    return NextResponse.json(
+      { error: "R2 storage is not configured" },
+      { status: 503 }
     );
   }
 
