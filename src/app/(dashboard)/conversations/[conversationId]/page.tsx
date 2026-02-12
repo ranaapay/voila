@@ -11,7 +11,7 @@ import { LatencyCard } from "@/components/telemetry/latency-card";
 import { TimelineVisualization } from "@/components/telemetry/timeline-visualization";
 import { getConversation } from "../actions";
 import { db } from "@/db";
-import { voiceTelemetry } from "@/db/schema";
+import { voiceTelemetry, livekitSessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import type { AudioFeatures } from "@/lib/audio/features";
@@ -57,23 +57,32 @@ export default async function ConversationDetailPage({
     (s) => s.metricName === "Turn-Taking Quality"
   )?.score;
 
-  // Fetch voice telemetry for livekit conversations
+  // Fetch voice telemetry and egress info for livekit conversations
   let telemetryData: {
     turnTelemetry: TurnTelemetry[];
     sessionTelemetry: SessionTelemetry | null;
     voilaScore: VoilaScoreResult | null;
   } | null = null;
+  let egressAudioUrl: string | null = null;
 
   if (conversation.source === "livekit" && conversation.livekitSessionId) {
-    const telemetry = await db.query.voiceTelemetry.findFirst({
-      where: eq(voiceTelemetry.sessionId, conversation.livekitSessionId),
-    });
+    const [telemetry, livekitSession] = await Promise.all([
+      db.query.voiceTelemetry.findFirst({
+        where: eq(voiceTelemetry.sessionId, conversation.livekitSessionId),
+      }),
+      db.query.livekitSessions.findFirst({
+        where: eq(livekitSessions.id, conversation.livekitSessionId),
+      }),
+    ]);
     if (telemetry) {
       telemetryData = {
         turnTelemetry: telemetry.turnTelemetry ?? [],
         sessionTelemetry: telemetry.sessionTelemetry,
         voilaScore: telemetry.voilaScore,
       };
+    }
+    if (livekitSession?.egressAudioKey) {
+      egressAudioUrl = `/api/egress/${conversation.livekitSessionId}/audio`;
     }
   }
 
@@ -126,6 +135,23 @@ export default async function ConversationDetailPage({
               controls
               className="w-full"
               src={`/api/audio/${audioUpload.id}/file`}
+            >
+              Your browser does not support the audio element.
+            </audio>
+          </CardContent>
+        </Card>
+      )}
+
+      {egressAudioUrl && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Session Recording</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <audio
+              controls
+              className="w-full"
+              src={egressAudioUrl}
             >
               Your browser does not support the audio element.
             </audio>

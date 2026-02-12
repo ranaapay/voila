@@ -24,6 +24,14 @@ import { eq } from "drizzle-orm";
 import { evaluateConversation, type MetricInput } from "@/lib/evaluation/engine";
 import { calculateSessionSummary, calculateVoilaScore } from "@/lib/evaluation/voila-score";
 import { runVoilaJudge } from "@/lib/evaluation/llm-judge-prompts";
+import { transcribeAudio } from "@/lib/audio/deepgram";
+import { extractAudioFeatures, type AudioFeatures } from "@/lib/audio/features";
+import { analyzeSpeakers, suggestSpeakerMapping } from "@/lib/audio/speaker-mapping";
+import {
+  isR2Configured,
+  downloadEgressRecording,
+  cleanupTempFile,
+} from "@/lib/audio/r2-client";
 
 export interface ProcessingResult {
   conversationId: string;
@@ -138,6 +146,51 @@ export async function processCompletedSession(
 
   console.log(`[Processor] Created conversation: ${conversation.id}`);
 
+  // === Egress Recording Processing ===
+  // Download composite room recording from R2, transcribe with Deepgram,
+  // and extract audio features for voice metric evaluation
+  let audioFeatures: AudioFeatures | null = null;
+  let tempFilePath: string | null = null;
+
+  if (session.egressAudioKey && isR2Configured()) {
+    try {
+      console.log(`[Processor] Downloading egress recording: ${session.egressAudioKey}`);
+      tempFilePath = await downloadEgressRecording(session.egressAudioKey);
+
+      console.log(`[Processor] Transcribing egress recording with Deepgram`);
+      const deepgramResult = await transcribeAudio(tempFilePath);
+
+      console.log(`[Processor] Extracting audio features`);
+      const speakerStats = analyzeSpeakers(deepgramResult);
+      const speakerMapping = suggestSpeakerMapping(speakerStats);
+      audioFeatures = extractAudioFeatures(deepgramResult, speakerMapping);
+
+      // Store audioFeatures on the conversation record
+      await db
+        .update(conversations)
+        .set({ audioFeatures })
+        .where(eq(conversations.id, conversation.id));
+
+      console.log(
+        `[Processor] Audio features extracted - ` +
+        `latency: ${Math.round(audioFeatures.avgResponseLatencyMs)}ms, ` +
+        `turns: ${audioFeatures.turnCount}, ` +
+        `interruptions: ${audioFeatures.totalInterruptions}`
+      );
+    } catch (error) {
+      console.error(`[Processor] Egress processing failed (continuing without voice metrics):`, error);
+      // Don't fail the session — voice metrics are additive
+    } finally {
+      if (tempFilePath) cleanupTempFile(tempFilePath);
+    }
+  } else {
+    if (!session.egressAudioKey) {
+      console.log(`[Processor] No egress audio key — skipping voice analysis`);
+    } else {
+      console.log(`[Processor] R2 not configured — skipping voice analysis`);
+    }
+  }
+
   // Get all metrics for evaluation
   const allMetrics = await db.query.metrics.findMany();
 
@@ -149,12 +202,15 @@ export async function processCompletedSession(
     category: m.category as "content" | "voice",
   }));
 
-  // For LiveKit sessions, we only evaluate content metrics for now
-  // Voice metrics require audio features which would need recording download
-  const contentMetrics = metricInputs.filter((m) => m.category !== "voice");
+  // When audioFeatures is available, evaluate ALL metrics (content + voice).
+  // Otherwise fall back to content-only evaluation.
+  const metricsToEvaluate = audioFeatures
+    ? metricInputs
+    : metricInputs.filter((m) => m.category !== "voice");
 
   console.log(
-    `[Processor] Running evaluation with ${contentMetrics.length} content metrics`
+    `[Processor] Running evaluation with ${metricsToEvaluate.length} metrics` +
+    (audioFeatures ? ` (including voice)` : ` (content only)`)
   );
 
   // Run evaluation
@@ -168,7 +224,8 @@ export async function processCompletedSession(
           successCriteria: scenario.successCriteria,
         }
       : undefined,
-    metrics: contentMetrics,
+    metrics: metricsToEvaluate,
+    audioFeatures: audioFeatures ?? undefined,
     passThreshold: agent?.passThreshold ?? 6.0,
   });
 
