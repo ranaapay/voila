@@ -1,4 +1,5 @@
 import { EgressClient } from "livekit-server-sdk";
+import { EncodedFileOutput, EncodedFileType, S3Upload } from "@livekit/protocol";
 import { getLiveKitConfig } from "./client";
 
 /**
@@ -95,4 +96,100 @@ export function buildEgressWebsocketUrl(
     url.searchParams.set("session", params.sessionId);
   }
   return url.toString();
+}
+
+// === Room Composite Egress (merged audio recording to R2/S3) ===
+
+interface EgressStorageConfig {
+  accessKey: string;
+  secret: string;
+  bucket: string;
+  region: string;
+  endpoint: string;
+  forcePathStyle: boolean;
+}
+
+function getEgressStorageConfig(): EgressStorageConfig | null {
+  const accessKey = process.env.EGRESS_S3_ACCESS_KEY;
+  const secret = process.env.EGRESS_S3_SECRET;
+  const bucket = process.env.EGRESS_S3_BUCKET;
+  const region = process.env.EGRESS_S3_REGION || "auto";
+  const endpoint = process.env.EGRESS_S3_ENDPOINT;
+  const forcePathStyle = process.env.EGRESS_S3_FORCE_PATH_STYLE === "true";
+
+  if (!accessKey || !secret || !bucket || !endpoint) {
+    return null;
+  }
+
+  return { accessKey, secret, bucket, region, endpoint, forcePathStyle };
+}
+
+export function isEgressStorageConfigured(): boolean {
+  return getEgressStorageConfig() !== null;
+}
+
+export interface RoomCompositeEgressResult {
+  egressId: string;
+  roomName: string;
+}
+
+/**
+ * Start a Room Composite Egress that records ALL participants' audio
+ * mixed into a single OGG file uploaded to R2/S3.
+ */
+export async function startRoomCompositeAudioEgress(
+  roomName: string,
+  sessionId: string
+): Promise<RoomCompositeEgressResult> {
+  const storageConfig = getEgressStorageConfig();
+  if (!storageConfig) {
+    throw new Error(
+      "Egress storage not configured. Set EGRESS_S3_ACCESS_KEY, EGRESS_S3_SECRET, EGRESS_S3_BUCKET, EGRESS_S3_ENDPOINT."
+    );
+  }
+
+  const client = getEgressClient();
+
+  const s3Upload = new S3Upload({
+    accessKey: storageConfig.accessKey,
+    secret: storageConfig.secret,
+    region: storageConfig.region,
+    endpoint: storageConfig.endpoint,
+    bucket: storageConfig.bucket,
+    forcePathStyle: storageConfig.forcePathStyle,
+  });
+
+  const fileOutput = new EncodedFileOutput({
+    fileType: EncodedFileType.OGG,
+    filepath: `voila-recordings/${sessionId}/{room_name}-{time}`,
+    output: { case: "s3", value: s3Upload },
+  });
+
+  console.log(
+    `[Egress] Starting room composite audio egress: room=${roomName}, session=${sessionId}`
+  );
+
+  const info = await client.startRoomCompositeEgress(roomName, fileOutput, {
+    audioOnly: true,
+  });
+
+  console.log(`[Egress] Room composite egress started: ${info.egressId}`);
+
+  return {
+    egressId: info.egressId,
+    roomName,
+  };
+}
+
+/**
+ * Stop an egress and return the result info (including file location).
+ */
+export async function stopEgressAndGetResult(egressId: string) {
+  const client = getEgressClient();
+  console.log(`[Egress] Stopping egress and getting result: ${egressId}`);
+  const info = await client.stopEgress(egressId);
+  console.log(
+    `[Egress] Egress stopped. Status: ${info.status}, files: ${info.fileResults.length}`
+  );
+  return info;
 }

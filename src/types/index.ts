@@ -6,7 +6,7 @@ export const createAgentSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
   description: z.string().optional(),
   systemPrompt: z.string().min(1, "System prompt is required"),
-  model: z.enum(modelIds).default("gpt-4o"),
+  model: z.enum(modelIds).default("openai/gpt-4o-mini"),
   temperature: z.coerce.number().min(0).max(2).default(0.7),
   passThreshold: z.coerce.number().min(0).max(10).default(6.0),
   toolsConfig: z.any().optional(),

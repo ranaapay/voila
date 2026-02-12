@@ -1,5 +1,4 @@
-import { generateText } from "ai";
-import { getModelClient } from "@/lib/llm/client";
+import { generateWithFal, formatMessages } from "@/lib/llm/client";
 import { callerModel } from "@/lib/llm/models";
 import { buildCallerSystemPrompt } from "./caller-prompt";
 import { calculateCost } from "./cost-tracker";
@@ -58,19 +57,18 @@ export async function runSimulation(
         // Use the provided initial message for the first turn
         callerText = scenario.initialMessage;
       } else {
+        const { prompt, systemPrompt } = formatMessages(callerMessages, callerSystem);
         const callerResult = await retryWithBackoff(() =>
-          generateText({
-            model: getModelClient(callerModel),
-            system: callerSystem,
-            messages: callerMessages,
+          generateWithFal({
+            model: callerModel,
+            prompt,
+            systemPrompt,
           })
         );
 
         callerText = callerResult.text;
-        const callerInput = callerResult.usage?.inputTokens ?? 0;
-        const callerOutput = callerResult.usage?.outputTokens ?? 0;
-        totalTokens += callerInput + callerOutput;
-        totalCost += calculateCost(callerModel, callerInput, callerOutput);
+        totalTokens += callerResult.usage.totalTokens;
+        totalCost += calculateCost(callerModel, callerResult.usage.promptTokens, callerResult.usage.completionTokens);
       }
 
       transcript.push({
@@ -96,20 +94,19 @@ export async function runSimulation(
       agentMessages.push({ role: "user", content: callerText });
 
       // --- Agent turn ---
+      const { prompt: agentPrompt, systemPrompt: agentSysPrompt } = formatMessages(agentMessages, agentSystem);
       const agentResult = await retryWithBackoff(() =>
-        generateText({
-          model: getModelClient(agent.model),
-          system: agentSystem,
-          messages: agentMessages,
+        generateWithFal({
+          model: agent.model,
+          prompt: agentPrompt,
+          systemPrompt: agentSysPrompt,
           temperature: agent.temperature ?? 0.7,
         })
       );
 
       const agentText = agentResult.text;
-      const agentInput = agentResult.usage?.inputTokens ?? 0;
-      const agentOutput = agentResult.usage?.outputTokens ?? 0;
-      totalTokens += agentInput + agentOutput;
-      totalCost += calculateCost(agent.model, agentInput, agentOutput);
+      totalTokens += agentResult.usage.totalTokens;
+      totalCost += calculateCost(agent.model, agentResult.usage.promptTokens, agentResult.usage.completionTokens);
 
       transcript.push({
         role: "agent",

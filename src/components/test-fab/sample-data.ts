@@ -13,7 +13,7 @@ You should:
 - Provide an estimated delivery time (30-45 minutes)
 
 Be conversational and helpful. If the customer is unsure, make suggestions.`,
-  model: "gemini-2.0-flash",
+  model: "openai/gpt-4o-mini",
   temperature: "0.7",
 };
 

@@ -294,7 +294,6 @@ async function spawnDockerAgent(params: SpawnParams): Promise<SpawnResult> {
     `-e LIVEKIT_API_KEY=${process.env.LIVEKIT_API_KEY}`,
     `-e LIVEKIT_API_SECRET=${process.env.LIVEKIT_API_SECRET}`,
     `-e DEEPGRAM_API_KEY=${process.env.DEEPGRAM_API_KEY}`,
-    `-e GROQ_API_KEY=${process.env.GROQ_API_KEY}`,
     `-e FAL_AI_API_KEY=${process.env.FAL_AI_API_KEY}`,
     `-e VOILA_API_URL=${process.env.VOILA_API_URL || "http://host.docker.internal:3000"}`,
   ].join(" ");

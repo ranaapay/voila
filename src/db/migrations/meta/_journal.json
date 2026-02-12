@@ -29,6 +29,13 @@
       "when": 1770653290727,
       "tag": "0003_equal_jetstream",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1770919619810,
+      "tag": "0004_graceful_daimon_hellstrom",
+      "breakpoints": true
     }
   ]
 }

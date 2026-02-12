@@ -51,7 +51,7 @@ Görevin müşterilerin masa rezervasyonu yapmalarına yardımcı olmak. Yapman 
 - Onaylamadan önce tüm rezervasyon detaylarını tekrarla
 
 Profesyonel ve samimi ol. İstenen saatler müsait değilse alternatifler öner. Her zaman Türkçe konuş.`,
-        model: "gemini-2.0-flash",
+        model: "openai/gpt-4o-mini",
         temperature: 0.7,
       })
       .returning();

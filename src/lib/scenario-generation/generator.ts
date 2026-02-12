@@ -5,8 +5,7 @@
  * Handles prompt building, LLM calls, parsing, validation, and cost tracking.
  */
 
-import { generateText } from 'ai'
-import { getModelClient } from '@/lib/llm/client'
+import { generateWithFal } from '@/lib/llm/client'
 import { judgeModel, calculateCostCents } from '@/lib/llm/models'
 import { retryWithBackoff } from '@/lib/llm/retry'
 import { db } from '@/db'
@@ -94,8 +93,8 @@ export async function generateScenarios(
   let result
   try {
     result = await retryWithBackoff(() =>
-      generateText({
-        model: getModelClient(judgeModel),
+      generateWithFal({
+        model: judgeModel,
         prompt,
         temperature: 0.7, // Higher temperature for creativity
       })
@@ -129,11 +128,11 @@ export async function generateScenarios(
   }
 
   // 8. Track tokens and cost
-  const tokensUsed = (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0)
+  const tokensUsed = result.usage.totalTokens
   const costCents = calculateCostCents(
     judgeModel,
-    result.usage?.inputTokens ?? 0,
-    result.usage?.outputTokens ?? 0
+    result.usage.promptTokens,
+    result.usage.completionTokens
   )
 
   const durationMs = Date.now() - startTime
