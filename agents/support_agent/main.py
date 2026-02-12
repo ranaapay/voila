@@ -316,6 +316,9 @@ async def run_responder_agent_in_room(
             if "SHUTDOWN" in message:
                 print("[ResponderAgent] Received SHUTDOWN signal, shutting down...")
                 shutdown_event.set()
+            if "CALLER_END" in message:
+                print("[ResponderAgent] Caller signaled end of conversation, shutting down...")
+                shutdown_event.set()
         except Exception as e:
             print(f"[ResponderAgent] Error handling data: {e}")
 

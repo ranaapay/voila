@@ -179,10 +179,10 @@ class CallerAgent:
         for msg in self.conversation_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
-        # Keep the focus reminder as a final user message (helps model focus on latest turn)
+        # Focus reminder — also reminds model it can end the conversation
         messages.append({
             "role": "user",
-            "content": f"Hatırla: Temsilci az önce şunu söyledi: \"{agent_message}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla."
+            "content": f"Son olarak temsilci şunu söyledi: \"{agent_message}\". Arayan olarak yanıtla. Hedefe ulaştıysan veya kapanış yapabileceksen [CONVERSATION_END] ile bitir. Türkçe yanıtla."
         })
 
         self.latency_tracker.mark("llm_start")
@@ -195,7 +195,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 150,
+                "max_tokens": 120,
                 "temperature": 0.7,
             },
         )
@@ -373,7 +373,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=200)
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=350)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -456,10 +456,16 @@ async def run_caller_agent_in_room(
                 if not await turn_manager.wait_for_turn():
                     continue
 
-                # Transcribe using the accumulated speech frames from VAD
+                # Extract audio from VAD event (frames[0] is the pre-concatenated composite frame)
+                speech_frame = vad_event.frames[0] if vad_event.frames else None
+                if not speech_frame:
+                    continue
+                audio_data = bytes(speech_frame.data)
+                speech_sample_rate = speech_frame.sample_rate
+
                 stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(vad_event.frames, config, http_client=agent.http_client)
+                agent_text = await transcribe_audio(audio_data, speech_sample_rate, config, http_client=agent.http_client)
                 stt_end_ts = time.time()
                 agent.latency_tracker.mark("stt_complete")
 
@@ -487,6 +493,14 @@ async def run_caller_agent_in_room(
                     turn_manager.on_self_speech_end()
                     await agent.conv_manager.report_turn("caller", response)
 
+                    # If conversation ended, notify the responder via data channel
+                    if agent.conv_manager.ended:
+                        try:
+                            await room.local_participant.publish_data(b"CALLER_END")
+                            print("[CallerAgent] Sent CALLER_END signal to responder")
+                        except Exception as e:
+                            print(f"[CallerAgent] Warning: Could not send CALLER_END: {e}")
+
                     # Log latency breakdown for this turn
                     agent.latency_tracker.log_turn_latency()
 
@@ -498,9 +512,11 @@ async def run_caller_agent_in_room(
                     llm_start_ms = (llm_start_ts - session_start) * 1000
                     llm_end_ms = (llm_end_ts - session_start) * 1000
                     tts_start_ms = (tts_start_ts - session_start) * 1000
+                    tts_first_chunk_ts = agent.latency_tracker.timestamps.get("tts_first_chunk", tts_start_ts)
+                    tts_first_chunk_ms = (tts_first_chunk_ts - session_start) * 1000
                     tts_end_ms = (tts_end_ts - session_start) * 1000
                     gap_ms = max(0, vad_start_ms - prev_turn_end_ms) if prev_turn_end_ms > 0 else 0
-                    total_response_ms = (tts_start_ts - vad_end_ts) * 1000
+                    total_response_ms = tts_first_chunk_ms - vad_end_ms
 
                     await report_telemetry(session_id, config.voila_api_url, {
                         "turnIndex": turn_index,
@@ -514,9 +530,9 @@ async def run_caller_agent_in_room(
                         "llmFirstTokenMs": round(llm_start_ms),
                         "llmEndMs": round(llm_end_ms),
                         "ttsStartMs": round(tts_start_ms),
-                        "ttsFirstChunkMs": round(tts_start_ms),
+                        "ttsFirstChunkMs": round(tts_first_chunk_ms),
                         "ttsEndMs": round(tts_end_ms),
-                        "playbackStartMs": round(tts_start_ms),
+                        "playbackStartMs": round(tts_first_chunk_ms),
                         "playbackEndMs": round(tts_end_ms),
                         "speechDurationMs": round((tts_end_ts - tts_start_ts) * 1000),
                         "sttLatencyMs": round((stt_end_ts - stt_start_ts) * 1000),
@@ -599,27 +615,24 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
         print("[CallerAgent] Disconnected from room")
 
 
-async def transcribe_audio(frames: list[rtc.AudioFrame], config: Config, http_client: httpx.AsyncClient | None = None) -> str:
+async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, http_client: httpx.AsyncClient | None = None) -> str:
     """
-    Transcribe audio frames using Freya STT (fal.ai).
+    Transcribe audio data using Freya STT (fal.ai).
 
     Args:
-        frames: List of audio frames to transcribe
+        audio_data: Raw PCM audio bytes
+        sample_rate: Sample rate of the audio data
         config: Configuration with API keys
         http_client: Optional shared HTTP client
 
     Returns:
         Transcribed text
     """
-    if not frames:
+    if not audio_data:
         return ""
 
     try:
-        # Concatenate all frames into one PCM buffer
-        pcm_data = b"".join(f.data for f in frames)
-
-        # Get sample rate from first frame
-        sample_rate = frames[0].sample_rate
+        pcm_data = audio_data
 
         # Downsample to 16kHz for Whisper (trained on 16kHz audio)
         if sample_rate != 16000:

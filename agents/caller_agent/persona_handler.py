@@ -82,10 +82,10 @@ KRİTİK TALİMATLAR - BUNLARA UYULMALI:
 
 6. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
 
-7. **Uygun şekilde bitir**: [CONVERSATION_END] kullan sadece:
-   - Hedefin TAMAMEN gerçekleştiğinde
+7. **Uygun şekilde bitir**: [CONVERSATION_END] kullan:
+   - Hedefin gerçekleştiğinde veya yeterince ilerlediğinde
    - VEYA hedefe ulaşmanın açıkça imkansız olduğunda
-   - Erken bitirME
+   - Kapanış yapıldığında ("teşekkürler", "iyi günler" gibi) doğal şekilde bitir
 
 8. **Karakter olarak kal** - yukarıda tanımlanan kişilik
 

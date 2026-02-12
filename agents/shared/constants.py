@@ -21,7 +21,7 @@ MAX_BUFFER_FRAMES = 500  # ~10 seconds max before force process
 ENERGY_VAD_THRESHOLD = 300  # Legacy energy-based threshold (RMS)
 
 # Silero VAD settings
-SILERO_MIN_SILENCE_DURATION = 0.40  # seconds (reduced from 0.55 for faster turn-taking)
+SILERO_MIN_SILENCE_DURATION = 0.55  # seconds (natural pause threshold for Turkish)
 SILERO_MIN_SPEECH_DURATION = 0.05  # seconds
 SILERO_PREFIX_PADDING_DURATION = 0.5  # seconds before speech start
 SILERO_ACTIVATION_THRESHOLD = 0.5
