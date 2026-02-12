@@ -253,6 +253,19 @@ async def run_responder_agent_in_room(
     # State for conversation
     caller_audio_track: Optional[rtc.RemoteAudioTrack] = None
 
+    # Shutdown event — set by SHUTDOWN data message from server
+    shutdown_event = asyncio.Event()
+
+    @room.on("data_received")
+    def on_data_received(data: rtc.DataPacket):
+        try:
+            message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
+            if "SHUTDOWN" in message:
+                print("[ResponderAgent] Received SHUTDOWN signal, saving recordings...")
+                shutdown_event.set()
+        except Exception as e:
+            print(f"[ResponderAgent] Error handling data: {e}")
+
     # Event handler for track subscription
     @room.on("track_subscribed")
     def on_track_subscribed(
@@ -336,6 +349,8 @@ async def run_responder_agent_in_room(
                 frame = frame_event.frame
                 conversation_audio.append(bytes(frame.data))
                 vad_stream.push_frame(frame)
+                if shutdown_event.is_set():
+                    break
         except Exception as e:
             print(f"[ResponderAgent] Audio stream ended: {e}")
         finally:
@@ -346,6 +361,10 @@ async def run_responder_agent_in_room(
     # Conversation loop - process VAD events
     try:
         async for vad_event in vad_stream:
+            if shutdown_event.is_set():
+                print("[ResponderAgent] Shutdown requested, ending conversation")
+                break
+
             if vad_event.type == VADEventType.START_OF_SPEECH:
                 print(f"[ResponderAgent] VAD: Speech started (prob={vad_event.probability:.2f})")
                 turn_manager.on_other_speech_start()

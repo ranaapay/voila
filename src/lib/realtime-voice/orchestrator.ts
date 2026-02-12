@@ -9,10 +9,28 @@ import {
   type CreateSessionResult,
 } from "./session-manager";
 import type { DispatchResult } from "@/lib/livekit/room-manager";
+import { sendShutdownSignal } from "@/lib/livekit/room-manager";
 import {
   processCompletedSession,
   processFailedSession,
 } from "./processor";
+
+/**
+ * Signal agents to save recordings and shut down gracefully.
+ * Sends a SHUTDOWN data message while the room is still alive,
+ * giving agents time to upload to Cloudinary before the room is deleted.
+ */
+async function signalAgentsToSave(sessionId: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session?.roomName) return;
+
+  try {
+    await sendShutdownSignal(session.roomName);
+    console.log(`[Orchestrator] Sent SHUTDOWN signal to room ${session.roomName}`);
+  } catch (err) {
+    console.warn(`[Orchestrator] Failed to send SHUTDOWN signal:`, err);
+  }
+}
 
 export interface StartVoiceTestParams {
   testRunId: string;
@@ -93,21 +111,24 @@ export async function endVoiceTest(
   // Update session status to ended
   await updateSessionStatus(sessionId, "ended");
 
+  // Step 1: Signal agents to save recordings to Cloudinary (room stays alive)
+  console.log(`[Orchestrator] Signaling agents to save recordings...`);
+  await signalAgentsToSave(sessionId);
+
+  // Step 2: Wait for agents to finish uploading recordings
+  console.log(`[Orchestrator] Waiting 20s for agents to upload recordings...`);
+  await new Promise((resolve) => setTimeout(resolve, 20_000));
+
+  // Step 3: Process session and clean up
   if (triggerEvaluation) {
     const result = await processCompletedSession(sessionId);
     console.log(
       `[Orchestrator] Session processed - Score: ${result.overallScore}, Pass: ${result.passFail}`
     );
-
-    // Wait for agents to save recordings to Cloudinary before killing them
-    console.log(`[Orchestrator] Waiting for agents to upload recordings...`);
-    await new Promise((resolve) => setTimeout(resolve, 15_000));
-
     await cleanupSession(sessionId);
     return { conversationId: result.conversationId };
   } else {
     const result = await processFailedSession(sessionId, "skipped_evaluation");
-    await new Promise((resolve) => setTimeout(resolve, 15_000));
     await cleanupSession(sessionId);
     return { conversationId: result.conversationId };
   }
@@ -121,10 +142,14 @@ export async function failVoiceTest(
   error: string
 ): Promise<{ conversationId: string }> {
   await updateSessionStatus(sessionId, "failed", error);
-  const result = await processFailedSession(sessionId, error);
 
-  // Wait for agents to save recordings before killing
-  await new Promise((resolve) => setTimeout(resolve, 15_000));
+  // Signal agents to save recordings first
+  console.log(`[Orchestrator] Signaling agents to save recordings...`);
+  await signalAgentsToSave(sessionId);
+  console.log(`[Orchestrator] Waiting 20s for agents to upload recordings...`);
+  await new Promise((resolve) => setTimeout(resolve, 20_000));
+
+  const result = await processFailedSession(sessionId, error);
   await cleanupSession(sessionId);
 
   return result;

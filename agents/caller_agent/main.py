@@ -253,6 +253,9 @@ async def run_caller_agent_in_room(
     # Track if responder is ready (signaled via data channel)
     responder_ready = asyncio.Event()
 
+    # Shutdown event — set by SIGTERM or SHUTDOWN data message
+    shutdown_event = asyncio.Event()
+
     # Event handlers
     @room.on("track_subscribed")
     def on_track_subscribed(
@@ -284,6 +287,9 @@ async def run_caller_agent_in_room(
             if "RESPONDER_READY" in message:
                 print("[CallerAgent] Responder signaled READY!")
                 responder_ready.set()
+            if "SHUTDOWN" in message:
+                print("[CallerAgent] Received SHUTDOWN signal, saving recordings...")
+                shutdown_event.set()
         except Exception as e:
             print(f"[CallerAgent] Error handling data: {e}")
 
@@ -351,9 +357,7 @@ async def run_caller_agent_in_room(
     # Initialize turn manager
     turn_manager = TurnManager(role="caller", post_silence_wait_ms=200)
 
-    # Handle SIGTERM gracefully so we can save recordings before exit
-    shutdown_event = asyncio.Event()
-
+    # Handle SIGTERM gracefully
     def on_sigterm():
         print("[CallerAgent] Received SIGTERM, shutting down gracefully...")
         shutdown_event.set()

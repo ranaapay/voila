@@ -1,4 +1,5 @@
 import { AgentDispatchClient } from "livekit-server-sdk";
+import { DataPacket_Kind } from "@livekit/protocol";
 import { getRoomServiceClient, createAccessToken, getLiveKitConfig } from "./client";
 import type { RoomInfo, AgentCredentials, RoomOptions } from "./types";
 import { PARTICIPANT_PREFIX } from "./types";
@@ -178,4 +179,14 @@ export async function dispatchAgentToRoom(
       error: errorMessage,
     };
   }
+}
+
+/**
+ * Send a SHUTDOWN data message to all participants in a room.
+ * Agents listen for this and save recordings before exiting.
+ */
+export async function sendShutdownSignal(roomName: string): Promise<void> {
+  const client = getRoomServiceClient();
+  const data = new TextEncoder().encode(JSON.stringify({ type: "SHUTDOWN" }));
+  await client.sendData(roomName, data, DataPacket_Kind.RELIABLE, {});
 }
