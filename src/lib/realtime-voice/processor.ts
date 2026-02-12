@@ -163,8 +163,23 @@ export async function processCompletedSession(
 
   if (session.recordingUrl && canDownloadRecording(session.recordingUrl)) {
     try {
+      // Retry download with delay — the egress file may not be available in R2
+      // immediately after the egress stop returns
       console.log(`[Processor] Downloading egress recording: ${session.recordingUrl}`);
-      tempFilePath = await downloadEgressByUrl(session.recordingUrl);
+      const maxRetries = 5;
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          tempFilePath = await downloadEgressByUrl(session.recordingUrl);
+          break;
+        } catch (dlError) {
+          if (attempt === maxRetries) throw dlError;
+          const delayMs = attempt * 5_000; // 5s, 10s, 15s, 20s
+          console.log(`[Processor] Download attempt ${attempt}/${maxRetries} failed, retrying in ${delayMs / 1000}s...`);
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+
+      if (!tempFilePath) throw new Error("Download failed after all retries");
 
       console.log(`[Processor] Transcribing egress recording with Deepgram`);
       const deepgramResult = await transcribeAudio(tempFilePath);
