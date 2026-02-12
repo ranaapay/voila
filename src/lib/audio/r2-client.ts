@@ -95,10 +95,25 @@ export async function downloadEgressRecording(
 }
 
 /**
- * Download an egress recording by its full R2 URL.
+ * Extract the R2 key from a recordingUrl value.
+ * recordingUrl can be either:
+ * - A full URL: "https://public.r2.dev/voila-recordings/path/file.ogg"
+ * - A bare key: "voila-recordings/path/file.ogg"
  */
-export async function downloadEgressByUrl(url: string): Promise<string> {
-  const { key } = parseR2Url(url);
+export function extractR2Key(recordingUrl: string): string {
+  if (recordingUrl.startsWith("http://") || recordingUrl.startsWith("https://")) {
+    const parsed = new URL(recordingUrl);
+    // Remove leading slash from pathname
+    return parsed.pathname.slice(1);
+  }
+  return recordingUrl;
+}
+
+/**
+ * Download an egress recording by its recordingUrl (full URL or bare key).
+ */
+export async function downloadEgressByUrl(recordingUrl: string): Promise<string> {
+  const key = extractR2Key(recordingUrl);
   return downloadEgressRecording(key);
 }
 

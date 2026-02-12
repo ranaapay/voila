@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { livekitSessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { isR2Configured, getPresignedUrl } from "@/lib/audio/r2-client";
+import { isR2Configured, getPresignedUrl, extractR2Key } from "@/lib/audio/r2-client";
 
 /**
  * GET /api/egress/[sessionId]/audio
@@ -32,14 +32,15 @@ export async function GET(
     );
   }
 
-  if (!session.egressAudioKey) {
+  if (!session.recordingUrl) {
     return NextResponse.json(
       { error: "No egress recording available for this session" },
       { status: 404 }
     );
   }
 
-  const presignedUrl = await getPresignedUrl(session.egressAudioKey);
+  const r2Key = extractR2Key(session.recordingUrl);
+  const presignedUrl = await getPresignedUrl(r2Key);
 
   return NextResponse.redirect(presignedUrl);
 }

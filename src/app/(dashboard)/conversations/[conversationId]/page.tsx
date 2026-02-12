@@ -81,7 +81,7 @@ export default async function ConversationDetailPage({
         voilaScore: telemetry.voilaScore,
       };
     }
-    if (livekitSession?.egressAudioKey) {
+    if (livekitSession?.recordingUrl) {
       egressAudioUrl = `/api/egress/${conversation.livekitSessionId}/audio`;
     }
   }

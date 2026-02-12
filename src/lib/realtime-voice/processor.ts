@@ -29,7 +29,7 @@ import { extractAudioFeatures, type AudioFeatures } from "@/lib/audio/features";
 import { analyzeSpeakers, suggestSpeakerMapping } from "@/lib/audio/speaker-mapping";
 import {
   isR2Configured,
-  downloadEgressRecording,
+  downloadEgressByUrl,
   cleanupTempFile,
 } from "@/lib/audio/r2-client";
 
@@ -152,10 +152,10 @@ export async function processCompletedSession(
   let audioFeatures: AudioFeatures | null = null;
   let tempFilePath: string | null = null;
 
-  if (session.egressAudioKey && isR2Configured()) {
+  if (session.recordingUrl && isR2Configured()) {
     try {
-      console.log(`[Processor] Downloading egress recording: ${session.egressAudioKey}`);
-      tempFilePath = await downloadEgressRecording(session.egressAudioKey);
+      console.log(`[Processor] Downloading egress recording: ${session.recordingUrl}`);
+      tempFilePath = await downloadEgressByUrl(session.recordingUrl);
 
       console.log(`[Processor] Transcribing egress recording with Deepgram`);
       const deepgramResult = await transcribeAudio(tempFilePath);
@@ -184,8 +184,8 @@ export async function processCompletedSession(
       if (tempFilePath) cleanupTempFile(tempFilePath);
     }
   } else {
-    if (!session.egressAudioKey) {
-      console.log(`[Processor] No egress audio key — skipping voice analysis`);
+    if (!session.recordingUrl) {
+      console.log(`[Processor] No recording URL — skipping voice analysis`);
     } else {
       console.log(`[Processor] R2 not configured — skipping voice analysis`);
     }

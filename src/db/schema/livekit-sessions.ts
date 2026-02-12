@@ -51,9 +51,7 @@ export const livekitSessions = sqliteTable("livekit_sessions", {
   egressIds: text("egress_ids", { mode: "json" })
     .$type<string[]>()
     .default([]),
-  // R2 key for the composite room recording (set after egress completes)
-  egressAudioKey: text("egress_audio_key"),
-  // Room composite egress recording URL (merged audio of all participants)
+  // Room composite egress recording URL or R2 key (set after egress completes)
   recordingUrl: text("recording_url"),
   startedAt: integer("started_at", { mode: "timestamp" }),
   endedAt: integer("ended_at", { mode: "timestamp" }),
