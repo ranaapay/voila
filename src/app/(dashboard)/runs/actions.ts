@@ -77,7 +77,7 @@ export async function createTestRun(formData: FormData) {
   const livekitAgentName = (formData.get("livekitAgentName") as string) || "local-agents";
 
   if (!name || !agentId || scenarioIds.length === 0) {
-    throw new Error("Name, agent, and at least one scenario are required");
+    redirect("/runs/new?error=Name%2C+agent%2C+and+at+least+one+scenario+are+required");
   }
 
   const [run] = await db
