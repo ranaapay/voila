@@ -23,7 +23,7 @@ npm run db:studio    # Open Drizzle Studio
 - **Database:** SQLite via Drizzle ORM
 - **UI:** Radix UI + shadcn/ui + Tailwind CSS v4
 - **Forms:** React Hook Form + Zod
-- **LLM:** Multi-provider (Gemini, Groq, OpenAI)
+- **LLM:** All calls via fal.ai OpenRouter (`https://fal.run/openrouter/router`)
 
 ## Project Structure
 
@@ -57,9 +57,16 @@ agents/
 Requires at least one LLM API key. See `docs/ARCHITECTURE.md` for full variable list.
 
 ```bash
-GOOGLE_API_KEY=...   # or GROQ_API_KEY or OPENAI_API_KEY
+FAL_AI_API_KEY=...             # Required - all LLM calls go through fal.ai OpenRouter
 DATABASE_URL=file:./sqlite.db  # default
 ```
+
+## Deployment
+
+- **NextJS app:** `fly deploy -a voila-nextjs`
+- **Caller agent:** `fly deploy -a voila-caller --config agents/caller_agent/fly.toml --dockerfile agents/caller_agent/Dockerfile`
+- **Support agent:** `fly deploy -a voila-support --config agents/support_agent/fly.toml --dockerfile agents/support_agent/Dockerfile`
+- **Production DB** is at `/data/sqlite.db` on Fly.io. When making local DB changes (schema migrations, data fixes), always apply them to production too via `fly ssh console -a voila-nextjs`.
 
 ## Deep Dive
 
