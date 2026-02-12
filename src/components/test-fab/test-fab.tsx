@@ -25,25 +25,24 @@ import { autoFillCurrentForm } from "./auto-fill";
 
 const modelGroups = [
   {
-    label: "Groq",
+    label: "OpenAI",
     models: [
-      { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B" },
-      { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B" },
-      { id: "gemma2-9b-it", name: "Gemma 2 9B" },
+      { id: "openai/gpt-4o-mini", name: "GPT-4o Mini" },
+      { id: "openai/gpt-4o", name: "GPT-4o" },
     ],
   },
   {
     label: "Google",
     models: [
-      { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash" },
-      { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro" },
+      { id: "google/gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+      { id: "google/gemini-2.5-pro", name: "Gemini 2.5 Pro" },
     ],
   },
   {
-    label: "OpenAI",
+    label: "Other",
     models: [
-      { id: "gpt-4o", name: "GPT-4o" },
-      { id: "gpt-4o-mini", name: "GPT-4o Mini" },
+      { id: "anthropic/claude-sonnet-4.5", name: "Claude Sonnet 4.5" },
+      { id: "meta-llama/llama-4-maverick", name: "Llama 4 Maverick" },
     ],
   },
 ];

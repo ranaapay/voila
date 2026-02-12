@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
           systemPrompt:
             agentSystemPrompt ||
             "You are a helpful voice assistant that helps with pizza orders.",
-          model: "gemini-2.0-flash",
+          model: "openai/gpt-4o-mini",
         })
         .returning();
       targetAgentId = agent.id;

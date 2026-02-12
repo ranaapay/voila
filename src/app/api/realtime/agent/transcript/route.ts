@@ -7,8 +7,12 @@ import {
   endVoiceTest,
   checkMaxTurns,
 } from "@/lib/realtime-voice";
+import {
+  startRoomCompositeAudioEgress,
+  isEgressStorageConfigured,
+} from "@/lib/livekit";
 import { db } from "@/db";
-import { scenarios } from "@/db/schema";
+import { scenarios, livekitSessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
 const transcriptTurnSchema = z.object({
@@ -48,9 +52,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // If this is the first turn, mark session as active
+    // If this is the first turn, mark session as active and start recording
     if (session.status === "connecting") {
       await markSessionActive(sessionId);
+
+      // Start room composite egress for merged audio recording
+      try {
+        if (isEgressStorageConfigured()) {
+          const result = await startRoomCompositeAudioEgress(
+            session.roomName,
+            sessionId
+          );
+          const existing = (session.egressIds as string[]) || [];
+          await db
+            .update(livekitSessions)
+            .set({ egressIds: [...existing, result.egressId] })
+            .where(eq(livekitSessions.id, sessionId));
+          console.log(
+            `[Transcript] Room composite egress started: ${result.egressId}`
+          );
+        }
+      } catch (egressError) {
+        // Non-fatal — recording is additive
+        console.warn(
+          "[Transcript] Failed to start composite egress:",
+          egressError
+        );
+      }
     }
 
     // Append the turn to transcript

@@ -1,5 +1,4 @@
-import { generateText } from "ai";
-import { getModelClient } from "@/lib/llm/client";
+import { generateWithFal } from "@/lib/llm/client";
 import { judgeModel } from "@/lib/llm/models";
 import { retryWithBackoff } from "@/lib/llm/retry";
 import type { LLMJudgeScores } from "@/lib/evaluation/voila-score";
@@ -108,16 +107,14 @@ export async function runVoilaJudge(
   transcript: string,
   goal: string
 ): Promise<LLMJudgeScores> {
-  const model = getModelClient(judgeModel);
-
   const evaluate = async (
     promptTemplate: string,
     vars: Record<string, string>
   ): Promise<number> => {
     const prompt = renderPrompt(promptTemplate, vars);
     const result = await retryWithBackoff(() =>
-      generateText({
-        model,
+      generateWithFal({
+        model: judgeModel,
         prompt,
         temperature: 0,
       })

@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { testRuns } from "@/db/schema";
+import { testRuns, livekitSessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import {
   createSession,
@@ -10,6 +10,10 @@ import {
 } from "./session-manager";
 import type { DispatchResult } from "@/lib/livekit/room-manager";
 import { sendShutdownSignal } from "@/lib/livekit/room-manager";
+import {
+  stopEgressAndGetResult,
+  isEgressStorageConfigured,
+} from "@/lib/livekit/egress-client";
 import {
   processCompletedSession,
   processFailedSession,
@@ -29,6 +33,37 @@ async function signalAgentsToSave(sessionId: string): Promise<void> {
     console.log(`[Orchestrator] Sent SHUTDOWN signal to room ${session.roomName}`);
   } catch (err) {
     console.warn(`[Orchestrator] Failed to send SHUTDOWN signal:`, err);
+  }
+}
+
+/**
+ * Stop the room composite egress and save the recording URL to the session.
+ */
+async function stopCompositeEgressAndSaveUrl(sessionId: string): Promise<void> {
+  if (!isEgressStorageConfigured()) return;
+
+  const session = await getSession(sessionId);
+  const egressIds = (session?.egressIds as string[]) || [];
+  if (egressIds.length === 0) return;
+
+  for (const egressId of egressIds) {
+    try {
+      const info = await stopEgressAndGetResult(egressId);
+      if (info.fileResults.length > 0) {
+        const key = info.fileResults[0].filename;
+        const publicBase = process.env.EGRESS_R2_PUBLIC_URL || "";
+        const recordingUrl = publicBase ? `${publicBase}/${key}` : key;
+
+        await db
+          .update(livekitSessions)
+          .set({ recordingUrl, egressIds: [] })
+          .where(eq(livekitSessions.id, sessionId));
+
+        console.log(`[Orchestrator] Recording URL saved: ${recordingUrl}`);
+      }
+    } catch (err) {
+      console.warn(`[Orchestrator] Failed to stop egress ${egressId}:`, err);
+    }
   }
 }
 
@@ -119,7 +154,10 @@ export async function endVoiceTest(
   console.log(`[Orchestrator] Waiting 20s for agents to upload recordings...`);
   await new Promise((resolve) => setTimeout(resolve, 20_000));
 
-  // Step 3: Process session and clean up
+  // Step 3: Stop composite egress and save recording URL
+  await stopCompositeEgressAndSaveUrl(sessionId);
+
+  // Step 4: Process session and clean up
   if (triggerEvaluation) {
     const result = await processCompletedSession(sessionId);
     console.log(
@@ -148,6 +186,9 @@ export async function failVoiceTest(
   await signalAgentsToSave(sessionId);
   console.log(`[Orchestrator] Waiting 20s for agents to upload recordings...`);
   await new Promise((resolve) => setTimeout(resolve, 20_000));
+
+  // Stop composite egress (best-effort)
+  await stopCompositeEgressAndSaveUrl(sessionId);
 
   const result = await processFailedSession(sessionId, error);
   await cleanupSession(sessionId);

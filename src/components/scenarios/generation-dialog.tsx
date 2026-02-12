@@ -260,7 +260,7 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
                   <div>
                     <p className="font-medium">Estimated Cost</p>
                     <p className="text-sm text-muted-foreground">
-                      Using llama-3.3-70b-versatile
+                      Using openai/gpt-4o-mini via fal.ai OpenRouter
                     </p>
                   </div>
                   <p className="text-2xl font-bold">

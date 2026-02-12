@@ -38,6 +38,7 @@ export interface SessionStatus {
   liveTranscript: LiveTranscriptTurn[];
   conversationId: string | null;
   errorMessage: string | null;
+  recordingUrl: string | null;
 }
 
 /**
@@ -211,6 +212,7 @@ export async function getSessionStatus(
     liveTranscript: (session.liveTranscript as LiveTranscriptTurn[]) || [],
     conversationId: session.conversationId,
     errorMessage: session.errorMessage,
+    recordingUrl: session.recordingUrl ?? null,
   };
 }
 

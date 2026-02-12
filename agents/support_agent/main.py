@@ -32,7 +32,6 @@ from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
 from livekit.plugins import silero
 from livekit.agents.vad import VADEventType
 import httpx
-from groq import Groq
 
 # Add parent directory to path to import shared modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -46,7 +45,7 @@ from shared.constants import (
 )
 from shared.turn_manager import TurnManager
 from caller_agent.tts_falai import FalAITTS
-from caller_agent.cloudinary_upload import upload_audio, is_cloudinary_configured
+
 
 # Load environment variables from project root
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -68,10 +67,9 @@ class ResponderAgent:
         self.conversation_history = [{"role": "system", "content": system_prompt}]
 
         # Initialize clients
-        self.groq_client = Groq(api_key=config["groq_api_key"])
         self.tts = FalAITTS(
             model=config.get("fal_tts_model", "freya-mypsdi253hbk/freya-tts/stream"),
-            voice="zeynep",
+            voice="ali",
             api_key=config["fal_api_key"],
         )
 
@@ -118,21 +116,40 @@ class ResponderAgent:
             return ""
 
     async def generate_response(self, caller_message: str) -> str:
-        """Generate a response using Groq LLM."""
+        """Generate a response using fal.ai OpenRouter (GPT-4o-mini)."""
         self.conversation_history.append({"role": "user", "content": caller_message})
         self.turn_count += 1
 
-        response = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: self.groq_client.chat.completions.create(
-                model=self.config.get("groq_model", "llama-3.1-8b-instant"),
-                messages=self.conversation_history,
-                max_tokens=150,
-                temperature=0.7,
-            ),
-        )
+        # Format conversation history for fal.ai OpenRouter
+        parts = []
+        for msg in self.conversation_history:
+            if msg["role"] == "user":
+                parts.append(f"User: {msg['content']}")
+            elif msg["role"] == "assistant":
+                parts.append(f"Assistant: {msg['content']}")
 
-        assistant_response = response.choices[0].message.content or ""
+        llm_model = self.config.get("llm_model", "openai/gpt-4o-mini")
+
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://fal.run/openrouter/router",
+                headers={
+                    "Authorization": f"Key {self.config['fal_api_key']}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "prompt": "\n".join(parts),
+                    "system_prompt": self.system_prompt,
+                    "model": llm_model,
+                    "max_tokens": 150,
+                    "temperature": 0.7,
+                },
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            result = response.json()
+
+        assistant_response = result.get("output", "")
         self.conversation_history.append({"role": "assistant", "content": assistant_response})
 
         return assistant_response
@@ -203,15 +220,30 @@ async def report_turn(session_id: str, api_url: str, role: str, content: str) ->
         return {"status": "error", "reason": str(e)}
 
 
+async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> None:
+    """Report per-turn telemetry to Voila for Voila Score calculation."""
+    url = f"{api_url}/api/realtime/telemetry"
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                url,
+                json={"sessionId": session_id, "turnTelemetry": turn_data},
+                timeout=10.0,
+            )
+            if response.status_code != 200:
+                print(f"[ResponderAgent] Telemetry report failed: {response.status_code}")
+    except Exception as e:
+        print(f"[ResponderAgent] Failed to report telemetry: {e}")
+
+
 def get_config() -> dict:
     """Load configuration from environment variables."""
     return {
         "voila_api_url": os.environ.get("VOILA_API_URL", "http://localhost:3000"),
         "livekit_url": os.environ["LIVEKIT_URL"],
-        "groq_api_key": os.environ["GROQ_API_KEY"],
         "fal_api_key": os.environ["FAL_AI_API_KEY"],
         "fal_tts_model": os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
-        "groq_model": os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
+        "llm_model": os.environ.get("LLM_MODEL", "openai/gpt-4o-mini"),
     }
 
 
@@ -261,7 +293,7 @@ async def run_responder_agent_in_room(
         try:
             message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
             if "SHUTDOWN" in message:
-                print("[ResponderAgent] Received SHUTDOWN signal, saving recordings...")
+                print("[ResponderAgent] Received SHUTDOWN signal, shutting down...")
                 shutdown_event.set()
         except Exception as e:
             print(f"[ResponderAgent] Error handling data: {e}")
@@ -339,15 +371,11 @@ async def run_responder_agent_in_room(
     # Initialize turn manager
     turn_manager = TurnManager(role="responder", post_silence_wait_ms=200)
 
-    # Collect all received audio for conversation recording
-    conversation_audio: list[bytes] = []
-
     # Background task: feed audio frames from LiveKit to VAD
     async def feed_vad():
         try:
             async for frame_event in audio_stream:
                 frame = frame_event.frame
-                conversation_audio.append(bytes(frame.data))
                 vad_stream.push_frame(frame)
                 if shutdown_event.is_set():
                     break
@@ -358,6 +386,12 @@ async def run_responder_agent_in_room(
 
     feed_task = asyncio.create_task(feed_vad())
 
+    # Telemetry tracking
+    session_start = time.time()
+    turn_index = 0
+    prev_turn_end_ms = 0.0
+    vad_start_ts = 0.0
+
     # Conversation loop - process VAD events
     try:
         async for vad_event in vad_stream:
@@ -367,10 +401,12 @@ async def run_responder_agent_in_room(
 
             if vad_event.type == VADEventType.START_OF_SPEECH:
                 print(f"[ResponderAgent] VAD: Speech started (prob={vad_event.probability:.2f})")
+                vad_start_ts = time.time()
                 turn_manager.on_other_speech_start()
 
             elif vad_event.type == VADEventType.END_OF_SPEECH:
                 speech_duration = vad_event.speech_duration
+                vad_end_ts = time.time()
                 print(f"[ResponderAgent] VAD: Speech ended ({speech_duration:.1f}s)")
                 turn_manager.on_other_speech_end()
 
@@ -387,12 +423,20 @@ async def run_responder_agent_in_room(
                 speech_sample_rate = speech_frame.sample_rate
                 print(f"[ResponderAgent] Transcribing {len(combined)} bytes at {speech_sample_rate}Hz")
 
+                stt_start_ts = time.time()
                 caller_text = await agent.transcribe(combined, speech_sample_rate)
+                stt_end_ts = time.time()
                 print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                 if caller_text:
                     print(f"[ResponderAgent] Caller said: {caller_text}")
                     turn_result = await report_turn(session_id, config["voila_api_url"], "caller", caller_text)
+
+                    # Compute VAD timing (used later in agent telemetry)
+                    vad_start_ms = (vad_start_ts - session_start) * 1000
+                    vad_end_ms = (vad_end_ts - session_start) * 1000
+                    stt_start_ms = (stt_start_ts - session_start) * 1000
+                    stt_end_ms = (stt_end_ts - session_start) * 1000
 
                     # Check if session has ended
                     if turn_result.get("status") == "ended":
@@ -405,7 +449,9 @@ async def run_responder_agent_in_room(
                         break
 
                     # Generate response
+                    llm_start_ts = time.time()
                     response = await agent.generate_response(caller_text)
+                    llm_end_ts = time.time()
                     print(f"[ResponderAgent] Responding: {response}")
                     turn_result = await report_turn(session_id, config["voila_api_url"], "agent", response)
 
@@ -415,10 +461,16 @@ async def run_responder_agent_in_room(
                         break
 
                     # Stream speech synthesis for lower latency
+                    tts_start_ts = time.time()
+                    tts_first_chunk_ts = tts_start_ts
+                    first_tts_chunk = True
                     TARGET_RATE = LIVEKIT_SAMPLE_RATE
                     FRAME_SIZE = int(TARGET_RATE * 0.02)  # 960 samples = 20ms at 48kHz
                     async for audio_chunk in agent.stream_speech(response):
                         if audio_chunk and len(audio_chunk) > 0:
+                            if first_tts_chunk:
+                                tts_first_chunk_ts = time.time()
+                                first_tts_chunk = False
                             try:
                                 # Decode: WAV or raw PCM
                                 if audio_chunk[:4] == b"RIFF":
@@ -452,7 +504,50 @@ async def run_responder_agent_in_room(
                             except Exception as e:
                                 print(f"[ResponderAgent] TTS frame error: {e}")
 
+                    tts_end_ts = time.time()
                     turn_manager.on_self_speech_end()
+
+                    # Report agent turn telemetry
+                    llm_start_ms = (llm_start_ts - session_start) * 1000
+                    llm_end_ms = (llm_end_ts - session_start) * 1000
+                    tts_start_ms = (tts_start_ts - session_start) * 1000
+                    tts_first_ms = (tts_first_chunk_ts - session_start) * 1000
+                    tts_end_ms = (tts_end_ts - session_start) * 1000
+                    playback_end_ms = tts_end_ms
+                    total_response_ms = tts_first_ms - vad_end_ms
+
+                    await report_telemetry(session_id, config["voila_api_url"], {
+                        "turnIndex": turn_index,
+                        "speaker": "agent",
+                        "reportedBy": "agent",
+                        "vadStartMs": round(vad_start_ms),
+                        "vadEndMs": round(vad_end_ms),
+                        "sttStartMs": round(stt_start_ms),
+                        "sttEndMs": round(stt_end_ms),
+                        "llmStartMs": round(llm_start_ms),
+                        "llmFirstTokenMs": round(llm_start_ms),
+                        "llmEndMs": round(llm_end_ms),
+                        "ttsStartMs": round(tts_start_ms),
+                        "ttsFirstChunkMs": round(tts_first_ms),
+                        "ttsEndMs": round(tts_end_ms),
+                        "playbackStartMs": round(tts_first_ms),
+                        "playbackEndMs": round(playback_end_ms),
+                        "speechDurationMs": round(tts_end_ms - tts_first_ms),
+                        "sttLatencyMs": round((stt_end_ts - stt_start_ts) * 1000),
+                        "llmLatencyMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "llmTtftMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "ttsLatencyMs": round((tts_end_ts - tts_start_ts) * 1000),
+                        "totalResponseMs": round(total_response_ms),
+                        "transcript": response,
+                        "transcriptConfidence": 1.0,
+                        "responseText": response,
+                        "responseTokens": 0,
+                        "overlapWithPrevMs": 0,
+                        "gapFromPrevMs": 0,
+                        "wasInterruption": False,
+                    })
+                    turn_index += 1
+                    prev_turn_end_ms = playback_end_ms
 
                     # Check if should end after speaking
                     if agent.should_end():
@@ -469,42 +564,6 @@ async def run_responder_agent_in_room(
 
         # Log turn metrics
         print(f"[ResponderAgent] Turn metrics: {turn_manager.get_metrics()}")
-
-        # Save full conversation recording locally
-        if conversation_audio:
-            debug_dir = os.path.join(os.getcwd(), "debug_audio")
-            os.makedirs(debug_dir, exist_ok=True)
-            conv_filename = f"{debug_dir}/conversation_{session_id[:8]}_responder.wav"
-            combined_recv = b"".join(conversation_audio)
-            wav_buffer = io.BytesIO()
-            with wave.open(wav_buffer, "wb") as wav_file:
-                wav_file.setnchannels(1)
-                wav_file.setsampwidth(2)
-                wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
-                wav_file.writeframes(combined_recv)
-            with open(conv_filename, "wb") as f:
-                f.write(wav_buffer.getvalue())
-            duration = len(combined_recv) / (LIVEKIT_SAMPLE_RATE * 2)
-            print(f"[ResponderAgent] Saved conversation recording: {conv_filename} (~{duration:.1f}s)")
-
-        # Upload full conversation recording to Cloudinary
-        if is_cloudinary_configured() and conversation_audio:
-            try:
-                combined_conv = b"".join(conversation_audio)
-                duration_secs = len(combined_conv) / (LIVEKIT_SAMPLE_RATE * 2)
-                print(f"[ResponderAgent] Uploading conversation recording (~{duration_secs:.1f}s)...")
-                wav_buffer = io.BytesIO()
-                with wave.open(wav_buffer, "wb") as wav_file:
-                    wav_file.setnchannels(1)
-                    wav_file.setsampwidth(2)
-                    wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
-                    wav_file.writeframes(combined_conv)
-                wav_data = wav_buffer.getvalue()
-                upload_result = await upload_audio(wav_data, session_id, role="responder_conversation")
-                if upload_result:
-                    print(f"[ResponderAgent] Conversation recording uploaded: {upload_result.get('secure_url')}")
-            except Exception as e:
-                print(f"[ResponderAgent] Failed to upload conversation recording: {e}")
 
     print("[ResponderAgent] Conversation ended")
 

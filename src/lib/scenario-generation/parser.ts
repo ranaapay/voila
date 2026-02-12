@@ -180,6 +180,11 @@ function containsPlaceholder(text: string): boolean {
     /\[your .+?\]/i,
     /\{your .+?\}/i,
     /<.+?>/,  // HTML-like tags like <domain>
+    // Turkish
+    /YAPILACAK/i,
+    /\[sizin .+?\]/i,
+    /\[buraya .+?\]/i,
+    /\{sizin .+?\}/i,
   ]
 
   return placeholderPatterns.some(pattern => pattern.test(text))
@@ -204,7 +209,11 @@ export function validateScenarioQuality(scenario: GeneratedScenario): {
   }
 
   // Check if goal is specific enough (avoid generic phrases)
-  const genericGoalPhrases = ['get help', 'ask questions', 'find out', 'learn about']
+  const genericGoalPhrases = [
+    'get help', 'ask questions', 'find out', 'learn about',
+    // Turkish
+    'yardım almak', 'soru sormak', 'bilgi almak', 'öğrenmek',
+  ]
   if (genericGoalPhrases.some(phrase => scenario.goal.toLowerCase().includes(phrase))) {
     warnings.push('Goal may be too generic - consider being more specific')
   }

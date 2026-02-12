@@ -38,7 +38,7 @@ from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
 from livekit.agents.voice import AgentSession
 from livekit.plugins import deepgram, silero
 from livekit.agents.vad import VADEventType
-from openai import AsyncOpenAI
+import httpx
 
 # Add parent directory to path to import shared modules
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -56,7 +56,6 @@ from config import Config
 from conversation_manager import ConversationManager
 from persona_handler import Scenario, build_system_prompt, fetch_scenario
 from tts_falai import FalAITTS
-from cloudinary_upload import is_cloudinary_configured, upload_audio
 
 
 class LatencyTracker:
@@ -156,15 +155,7 @@ class CallerAgent:
         )
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
-        self.session_audio: list[bytes] = []  # Collect all TTS audio for session recording
-        self.conversation_audio: list[bytes] = []  # Full conversation (both sides) at LiveKit rate
         self.tts_sample_rate: int = TTS_SAMPLE_RATE  # Updated when first TTS chunk arrives
-
-        # Initialize OpenAI client pointing to Groq
-        self.llm_client = AsyncOpenAI(
-            api_key=config.groq_api_key,
-            base_url="https://api.groq.com/openai/v1",
-        )
 
         # Initialize TTS
         self.tts = FalAITTS(
@@ -173,43 +164,44 @@ class CallerAgent:
         )
 
     async def generate_response(self, agent_message: str) -> str:
-        """
-        Generate a caller response based on the agent's message.
-
-        Args:
-            agent_message: What the agent said
-
-        Returns:
-            The caller's response
-        """
+        """Generate a caller response using fal.ai OpenRouter (GPT-4o-mini)."""
         # Add agent message to history
         self.conversation_history.append({"role": "user", "content": agent_message})
 
-        # Build messages with explicit reminder about the last thing said
-        messages = [
-            {"role": "system", "content": self.system_prompt},
-            *self.conversation_history,
-        ]
+        # Format conversation history for fal.ai OpenRouter
+        parts = []
+        for msg in self.conversation_history:
+            if msg["role"] == "user":
+                parts.append(f"User: {msg['content']}")
+            elif msg["role"] == "assistant":
+                parts.append(f"Assistant: {msg['content']}")
 
-        # Add a final user message emphasizing the need to respond to what was just said
-        if len(self.conversation_history) > 0:
-            last_msg = self.conversation_history[-1]["content"]
-            messages.append({
-                "role": "user",
-                "content": f"Hatırla: Temsilci az önce şunu söyledi: \"{last_msg}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla."
-            })
+        # Add reminder about the last thing said
+        last_msg = self.conversation_history[-1]["content"]
+        parts.append(f"User: Hatırla: Temsilci az önce şunu söyledi: \"{last_msg}\". Yanıtın bunu doğrudan ele almalı. Arayan olarak ne söylüyorsun? Türkçe yanıtla.")
 
-        # Generate response
         self.latency_tracker.mark("llm_start")
-        response = await self.llm_client.chat.completions.create(
-            model=self.config.groq_model,
-            messages=messages,
-            max_tokens=100,
-            temperature=0.8,
-        )
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://fal.run/openrouter/router",
+                headers={
+                    "Authorization": f"Key {self.config.fal_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "prompt": "\n".join(parts),
+                    "system_prompt": self.system_prompt,
+                    "model": self.config.llm_model,
+                    "max_tokens": 100,
+                    "temperature": 0.8,
+                },
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            result = response.json()
         self.latency_tracker.mark("llm_complete")
 
-        caller_response = response.choices[0].message.content or ""
+        caller_response = result.get("output", "")
 
         # Check for conversation end marker
         if self.conv_manager.check_end_marker(caller_response):
@@ -221,6 +213,22 @@ class CallerAgent:
         self.conversation_history.append({"role": "assistant", "content": caller_response})
 
         return caller_response
+
+
+async def report_telemetry(session_id: str, api_url: str, turn_data: dict) -> None:
+    """Report per-turn telemetry to Voila for Voila Score calculation."""
+    url = f"{api_url}/api/realtime/telemetry"
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                url,
+                json={"sessionId": session_id, "turnTelemetry": turn_data},
+                timeout=10.0,
+            )
+            if response.status_code != 200:
+                print(f"[CallerAgent] Telemetry report failed: {response.status_code}")
+    except Exception as e:
+        print(f"[CallerAgent] Failed to report telemetry: {e}")
 
 
 async def run_caller_agent_in_room(
@@ -288,7 +296,7 @@ async def run_caller_agent_in_room(
                 print("[CallerAgent] Responder signaled READY!")
                 responder_ready.set()
             if "SHUTDOWN" in message:
-                print("[CallerAgent] Received SHUTDOWN signal, saving recordings...")
+                print("[CallerAgent] Received SHUTDOWN signal, shutting down...")
                 shutdown_event.set()
         except Exception as e:
             print(f"[CallerAgent] Error handling data: {e}")
@@ -369,12 +377,10 @@ async def run_caller_agent_in_room(
         pass
 
     # Background task: feed audio frames from LiveKit to VAD
-    # Also collects all received audio for full conversation recording
     async def feed_vad():
         try:
             async for frame_event in audio_stream:
                 frame = frame_event.frame
-                agent.conversation_audio.append(bytes(frame.data))
                 vad_stream.push_frame(frame)
                 if shutdown_event.is_set():
                     break
@@ -387,6 +393,36 @@ async def run_caller_agent_in_room(
 
     print("[CallerAgent] Listening for agent's response...")
 
+    # Telemetry tracking
+    session_start = time.time()
+    turn_index = 0
+    prev_turn_end_ms = 0.0
+    vad_start_ts = 0.0
+
+    # Report initial message as first caller turn if it was spoken
+    if scenario.initial_message:
+        initial_end_ms = (time.time() - session_start) * 1000
+        await report_telemetry(session_id, config.voila_api_url, {
+            "turnIndex": turn_index,
+            "speaker": "caller",
+            "reportedBy": "caller",
+            "vadStartMs": 0, "vadEndMs": 0,
+            "sttStartMs": 0, "sttEndMs": 0,
+            "llmStartMs": 0, "llmFirstTokenMs": 0, "llmEndMs": 0,
+            "ttsStartMs": 0, "ttsFirstChunkMs": 0, "ttsEndMs": round(initial_end_ms),
+            "playbackStartMs": 0, "playbackEndMs": round(initial_end_ms),
+            "speechDurationMs": round(initial_end_ms),
+            "sttLatencyMs": 0, "llmLatencyMs": 0, "llmTtftMs": 0, "ttsLatencyMs": 0,
+            "totalResponseMs": 0,
+            "transcript": scenario.initial_message,
+            "transcriptConfidence": 1.0,
+            "responseText": scenario.initial_message,
+            "responseTokens": 0,
+            "overlapWithPrevMs": 0, "gapFromPrevMs": 0, "wasInterruption": False,
+        })
+        turn_index += 1
+        prev_turn_end_ms = initial_end_ms
+
     # Conversation loop - process VAD events instead of raw frames
     try:
         async for vad_event in vad_stream:
@@ -396,11 +432,13 @@ async def run_caller_agent_in_room(
 
             if vad_event.type == VADEventType.START_OF_SPEECH:
                 print(f"[CallerAgent] VAD: Speech started (prob={vad_event.probability:.2f})")
+                vad_start_ts = time.time()
                 agent.latency_tracker.mark("utterance_detected")
                 turn_manager.on_other_speech_start()
 
             elif vad_event.type == VADEventType.END_OF_SPEECH:
                 speech_duration = vad_event.speech_duration
+                vad_end_ts = time.time()
                 print(f"[CallerAgent] VAD: Speech ended ({speech_duration:.1f}s)")
                 turn_manager.on_other_speech_end()
 
@@ -409,8 +447,10 @@ async def run_caller_agent_in_room(
                     continue
 
                 # Transcribe using the accumulated speech frames from VAD
+                stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
                 agent_text = await transcribe_audio(vad_event.frames, config)
+                stt_end_ts = time.time()
                 agent.latency_tracker.mark("stt_complete")
 
                 if agent_text:
@@ -426,15 +466,64 @@ async def run_caller_agent_in_room(
                         break
 
                     # Generate and speak response
+                    llm_start_ts = time.time()
                     response = await agent.generate_response(agent_text)
+                    llm_end_ts = time.time()
                     print(f"[CallerAgent] Responding: {response}")
 
+                    tts_start_ts = time.time()
                     await speak(agent, audio_source, response)
+                    tts_end_ts = time.time()
                     turn_manager.on_self_speech_end()
                     await agent.conv_manager.report_turn("caller", response)
 
                     # Log latency breakdown for this turn
                     agent.latency_tracker.log_turn_latency()
+
+                    # Report caller turn telemetry (self-reported, accurate timing)
+                    vad_start_ms = (vad_start_ts - session_start) * 1000
+                    vad_end_ms = (vad_end_ts - session_start) * 1000
+                    stt_start_ms = (stt_start_ts - session_start) * 1000
+                    stt_end_ms = (stt_end_ts - session_start) * 1000
+                    llm_start_ms = (llm_start_ts - session_start) * 1000
+                    llm_end_ms = (llm_end_ts - session_start) * 1000
+                    tts_start_ms = (tts_start_ts - session_start) * 1000
+                    tts_end_ms = (tts_end_ts - session_start) * 1000
+                    gap_ms = max(0, vad_start_ms - prev_turn_end_ms) if prev_turn_end_ms > 0 else 0
+                    total_response_ms = (tts_start_ts - vad_end_ts) * 1000
+
+                    await report_telemetry(session_id, config.voila_api_url, {
+                        "turnIndex": turn_index,
+                        "speaker": "caller",
+                        "reportedBy": "caller",
+                        "vadStartMs": round(vad_start_ms),
+                        "vadEndMs": round(vad_end_ms),
+                        "sttStartMs": round(stt_start_ms),
+                        "sttEndMs": round(stt_end_ms),
+                        "llmStartMs": round(llm_start_ms),
+                        "llmFirstTokenMs": round(llm_start_ms),
+                        "llmEndMs": round(llm_end_ms),
+                        "ttsStartMs": round(tts_start_ms),
+                        "ttsFirstChunkMs": round(tts_start_ms),
+                        "ttsEndMs": round(tts_end_ms),
+                        "playbackStartMs": round(tts_start_ms),
+                        "playbackEndMs": round(tts_end_ms),
+                        "speechDurationMs": round((tts_end_ts - tts_start_ts) * 1000),
+                        "sttLatencyMs": round((stt_end_ts - stt_start_ts) * 1000),
+                        "llmLatencyMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "llmTtftMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "ttsLatencyMs": round((tts_end_ts - tts_start_ts) * 1000),
+                        "totalResponseMs": round(total_response_ms),
+                        "transcript": response,
+                        "transcriptConfidence": 1.0,
+                        "responseText": response,
+                        "responseTokens": 0,
+                        "overlapWithPrevMs": 0,
+                        "gapFromPrevMs": round(gap_ms),
+                        "wasInterruption": False,
+                    })
+                    turn_index += 1
+                    prev_turn_end_ms = tts_end_ms
 
                     # Check if we should end after this turn
                     if agent.conv_manager.ended or agent.conv_manager.should_end:
@@ -451,42 +540,6 @@ async def run_caller_agent_in_room(
 
         # Log turn metrics
         print(f"[CallerAgent] Turn metrics: {turn_manager.get_metrics()}")
-
-        # Save full conversation recording (received audio at LiveKit 48kHz rate)
-        if agent.conversation_audio:
-            debug_dir = os.path.join(os.getcwd(), "debug_audio")
-            os.makedirs(debug_dir, exist_ok=True)
-            conv_filename = f"{debug_dir}/conversation_{agent.session_id[:8]}.wav"
-            combined_recv = b"".join(agent.conversation_audio)
-            wav_buffer = io.BytesIO()
-            with wave.open(wav_buffer, "wb") as wav_file:
-                wav_file.setnchannels(1)
-                wav_file.setsampwidth(2)
-                wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
-                wav_file.writeframes(combined_recv)
-            with open(conv_filename, "wb") as f:
-                f.write(wav_buffer.getvalue())
-            duration = len(combined_recv) / (LIVEKIT_SAMPLE_RATE * 2)
-            print(f"[CallerAgent] Saved conversation recording: {conv_filename} (~{duration:.1f}s)")
-
-        # Upload full conversation recording to Cloudinary
-        if is_cloudinary_configured() and agent.conversation_audio:
-            try:
-                combined_conv = b"".join(agent.conversation_audio)
-                duration_secs = len(combined_conv) / (LIVEKIT_SAMPLE_RATE * 2)
-                print(f"[CallerAgent] Uploading conversation recording (~{duration_secs:.1f}s)...")
-                wav_buffer = io.BytesIO()
-                with wave.open(wav_buffer, "wb") as wav_file:
-                    wav_file.setnchannels(1)
-                    wav_file.setsampwidth(2)
-                    wav_file.setframerate(LIVEKIT_SAMPLE_RATE)
-                    wav_file.writeframes(combined_conv)
-                wav_data = wav_buffer.getvalue()
-                upload_result = await upload_audio(wav_data, agent.session_id, role="caller_conversation")
-                if upload_result:
-                    print(f"[CallerAgent] Conversation recording uploaded: {upload_result.get('secure_url')}")
-            except Exception as e:
-                print(f"[CallerAgent] Failed to upload conversation recording: {e}")
 
     print(f"[CallerAgent] Conversation ended: {agent.conv_manager.end_reason}")
 
@@ -668,7 +721,6 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
         agent.latency_tracker.mark("tts_start")
         total_samples = 0
         first_chunk = True
-        all_audio = []  # Collect for debug saving
 
         print(f"[speak] Calling agent.tts.stream()...")
         async for audio_chunk in agent.tts.stream(text):
@@ -676,8 +728,6 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
                 agent.latency_tracker.mark("tts_first_chunk")
                 agent.latency_tracker.mark("audio_publish_start")
                 first_chunk = False
-
-            all_audio.append(audio_chunk)
 
             # Process and publish this chunk immediately
             if audio_chunk and len(audio_chunk) > 44:  # Has content beyond WAV header
@@ -693,46 +743,6 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
 
         # Update sample rate from TTS API response
         agent.tts_sample_rate = agent.tts.last_sample_rate
-
-        # Save audio for debugging if DEBUG_AUDIO is set
-        if os.environ.get("DEBUG_AUDIO") and all_audio:
-            debug_dir = os.path.join(os.getcwd(), "debug_audio")
-            os.makedirs(debug_dir, exist_ok=True)
-            timestamp = int(asyncio.get_event_loop().time() * 1000)
-            filename = f"{debug_dir}/tts_{agent.session_id[:8]}_{timestamp}.wav"
-
-            # Combine all audio chunks
-            raw_audio = b"".join(all_audio)
-
-            # Check if it's already a WAV file (starts with RIFF header)
-            if raw_audio[:4] == b"RIFF":
-                with open(filename, "wb") as f:
-                    f.write(raw_audio)
-            else:
-                # It's raw PCM - create WAV file with proper header
-                with wave.open(filename, "wb") as wav_file:
-                    wav_file.setnchannels(1)
-                    wav_file.setsampwidth(2)  # 16-bit
-                    wav_file.setframerate(agent.tts_sample_rate)
-                    wav_file.writeframes(raw_audio)
-
-            print(f"[CallerAgent] Saved debug audio: {filename} ({len(raw_audio)} bytes, {agent.tts_sample_rate}Hz)")
-
-        # Collect audio for session-wide recording (uploaded at end)
-        if all_audio:
-            raw_audio = b"".join(all_audio)
-            if raw_audio[:4] == b"RIFF":
-                # Extract sample rate from WAV header before stripping
-                try:
-                    wav_reader = wave.open(io.BytesIO(raw_audio), "rb")
-                    agent.tts_sample_rate = wav_reader.getframerate()
-                    pcm_data = wav_reader.readframes(wav_reader.getnframes())
-                    wav_reader.close()
-                    agent.session_audio.append(pcm_data)
-                except Exception:
-                    agent.session_audio.append(raw_audio[44:])
-            else:
-                agent.session_audio.append(raw_audio)
 
         print(f"[CallerAgent] Published {total_samples} samples of audio (streaming)")
 

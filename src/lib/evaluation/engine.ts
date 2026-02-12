@@ -1,5 +1,4 @@
-import { generateText } from "ai";
-import { getModelClient } from "@/lib/llm/client";
+import { generateWithFal } from "@/lib/llm/client";
 import { judgeModel } from "@/lib/llm/models";
 import { buildJudgePrompt } from "./judge-prompt";
 import { buildVoiceJudgePrompt } from "./voice-judge-prompt";
@@ -87,8 +86,8 @@ async function evaluateMetric(params: {
     });
 
     const result = await retryWithBackoff(() =>
-      generateText({
-        model: getModelClient(judgeModel),
+      generateWithFal({
+        model: judgeModel,
         prompt,
         temperature: 0,
       })
@@ -104,8 +103,8 @@ async function evaluateMetric(params: {
       score,
       reasoning: parsed.reasoning,
       maxScore: params.metric.scoreRange,
-      inputTokens: result.usage?.inputTokens ?? 0,
-      outputTokens: result.usage?.outputTokens ?? 0,
+      inputTokens: result.usage.promptTokens,
+      outputTokens: result.usage.completionTokens,
     };
   } catch (error) {
     return {
@@ -139,8 +138,8 @@ async function evaluateVoiceMetric(params: {
     });
 
     const result = await retryWithBackoff(() =>
-      generateText({
-        model: getModelClient(judgeModel),
+      generateWithFal({
+        model: judgeModel,
         prompt,
         temperature: 0,
       })
@@ -154,8 +153,8 @@ async function evaluateVoiceMetric(params: {
       score,
       reasoning: parsed.reasoning,
       maxScore: params.metric.scoreRange,
-      inputTokens: result.usage?.inputTokens ?? 0,
-      outputTokens: result.usage?.outputTokens ?? 0,
+      inputTokens: result.usage.promptTokens,
+      outputTokens: result.usage.completionTokens,
     };
   } catch (error) {
     return {

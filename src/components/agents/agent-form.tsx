@@ -78,7 +78,7 @@ export function AgentForm({
               <Label htmlFor="model">Model</Label>
               <Select
                 name="model"
-                defaultValue={defaultValues?.model ?? "gpt-4o"}
+                defaultValue={defaultValues?.model ?? "openai/gpt-4o-mini"}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select model" />
@@ -86,19 +86,18 @@ export function AgentForm({
                 <SelectContent>
                   <SelectGroup>
                     <SelectLabel>OpenAI</SelectLabel>
-                    <SelectItem value="gpt-4o">GPT-4o</SelectItem>
-                    <SelectItem value="gpt-4o-mini">GPT-4o Mini</SelectItem>
+                    <SelectItem value="openai/gpt-4o-mini">GPT-4o Mini</SelectItem>
+                    <SelectItem value="openai/gpt-4o">GPT-4o</SelectItem>
                   </SelectGroup>
                   <SelectGroup>
                     <SelectLabel>Google</SelectLabel>
-                    <SelectItem value="gemini-2.5-pro">Gemini 2.5 Pro</SelectItem>
-                    <SelectItem value="gemini-2.0-flash">Gemini 2.0 Flash</SelectItem>
+                    <SelectItem value="google/gemini-2.5-flash">Gemini 2.5 Flash</SelectItem>
+                    <SelectItem value="google/gemini-2.5-pro">Gemini 2.5 Pro</SelectItem>
                   </SelectGroup>
                   <SelectGroup>
-                    <SelectLabel>Groq</SelectLabel>
-                    <SelectItem value="llama-3.3-70b-versatile">Llama 3.3 70B</SelectItem>
-                    <SelectItem value="llama-3.1-8b-instant">Llama 3.1 8B</SelectItem>
-                    <SelectItem value="gemma2-9b-it">Gemma 2 9B</SelectItem>
+                    <SelectLabel>Other</SelectLabel>
+                    <SelectItem value="anthropic/claude-sonnet-4.5">Claude Sonnet 4.5</SelectItem>
+                    <SelectItem value="meta-llama/llama-4-maverick">Llama 4 Maverick</SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>

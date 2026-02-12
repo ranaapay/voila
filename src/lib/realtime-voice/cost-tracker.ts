@@ -5,7 +5,7 @@
  * - LiveKit: Per participant-minute
  * - Deepgram: Per audio minute (streaming)
  * - fal.ai: Per 1,000 characters TTS
- * - Groq: Per token (caller LLM)
+ * - fal.ai OpenRouter: Per token (caller/agent LLM)
  * - Evaluation: Per metric (judge LLM)
  */
 
@@ -20,10 +20,10 @@ const RATES = {
   // fal.ai F5 TTS: $0.05/1000 chars
   FAL_TTS_PER_1K_CHARS_CENTS: 5,
 
-  // Groq Llama 3.1 8B: ~$0.0001/turn (very low)
-  GROQ_PER_TURN_CENTS: 0.01,
+  // fal.ai OpenRouter GPT-4o-mini: ~$0.001/turn
+  OPENROUTER_PER_TURN_CENTS: 0.01,
 
-  // Evaluation: ~$0.002/metric (using Groq judge)
+  // Evaluation: ~$0.002/metric (using fal.ai OpenRouter judge)
   EVALUATION_PER_METRIC_CENTS: 0.2,
 };
 
@@ -45,7 +45,7 @@ export interface CostBreakdown {
   livekit: number;
   deepgram: number;
   falaiTts: number;
-  groqLlm: number;
+  openrouterLlm: number;
   evaluation: number;
   total: number;
 }
@@ -67,20 +67,20 @@ export function calculateVoiceSessionCost(params: VoiceSessionCost): CostBreakdo
   const falaiTts =
     (params.ttsCharacterCount / 1000) * RATES.FAL_TTS_PER_1K_CHARS_CENTS;
 
-  // Groq LLM: Per turn for caller responses
-  const groqLlm = params.turnCount * RATES.GROQ_PER_TURN_CENTS;
+  // fal.ai OpenRouter LLM: Per turn for caller/agent responses
+  const openrouterLlm = params.turnCount * RATES.OPENROUTER_PER_TURN_CENTS;
 
   // Evaluation: Per metric
   const evaluation =
     params.metricsEvaluated * RATES.EVALUATION_PER_METRIC_CENTS;
 
-  const total = livekit + deepgram + falaiTts + groqLlm + evaluation;
+  const total = livekit + deepgram + falaiTts + openrouterLlm + evaluation;
 
   return {
     livekit: Math.round(livekit * 100) / 100,
     deepgram: Math.round(deepgram * 100) / 100,
     falaiTts: Math.round(falaiTts * 100) / 100,
-    groqLlm: Math.round(groqLlm * 100) / 100,
+    openrouterLlm: Math.round(openrouterLlm * 100) / 100,
     evaluation: Math.round(evaluation * 100) / 100,
     total: Math.round(total * 100) / 100,
   };
@@ -113,7 +113,7 @@ export function formatCostBreakdown(cost: CostBreakdown): string {
     `LiveKit (room):     $${(cost.livekit / 100).toFixed(4)}`,
     `Deepgram (STT):     $${(cost.deepgram / 100).toFixed(4)}`,
     `fal.ai (TTS):       $${(cost.falaiTts / 100).toFixed(4)}`,
-    `Groq (LLM):         $${(cost.groqLlm / 100).toFixed(4)}`,
+    `OpenRouter (LLM):    $${(cost.openrouterLlm / 100).toFixed(4)}`,
     `Evaluation:         $${(cost.evaluation / 100).toFixed(4)}`,
     `────────────────────────────`,
     `Total:              $${(cost.total / 100).toFixed(4)}`,

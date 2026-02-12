@@ -20,14 +20,18 @@ export {
   dispatchAgentToRoom,
 } from "./room-manager";
 
-// Track Egress (stream audio to WebSocket)
+// Egress (track streaming + room composite recording)
 export {
   getEgressClient,
   startTrackEgress,
   stopEgress,
+  stopEgressAndGetResult,
   listEgresses,
   buildEgressWebsocketUrl,
+  startRoomCompositeAudioEgress,
+  isEgressStorageConfigured,
   type TrackEgressResult,
+  type RoomCompositeEgressResult,
 } from "./egress-client";
 
 // Types

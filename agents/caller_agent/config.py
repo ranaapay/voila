@@ -16,14 +16,11 @@ class Config:
     livekit_api_key: str
     livekit_api_secret: str
 
-    # Groq (LLM)
-    groq_api_key: str
-
-    # fal.ai (TTS)
+    # fal.ai (TTS + LLM via OpenRouter)
     fal_api_key: str
 
     # Fields with defaults must come last
-    groq_model: str = "llama-3.1-8b-instant"
+    llm_model: str = "openai/gpt-4o-mini"
     fal_tts_model: str = "freya-mypsdi253hbk/freya-tts/stream"  # Freya TTS streaming (hackathon required)
 
     @classmethod
@@ -34,9 +31,8 @@ class Config:
             livekit_url=os.environ["LIVEKIT_URL"],
             livekit_api_key=os.environ["LIVEKIT_API_KEY"],
             livekit_api_secret=os.environ["LIVEKIT_API_SECRET"],
-            groq_api_key=os.environ["GROQ_API_KEY"],
             fal_api_key=os.environ["FAL_AI_API_KEY"],
-            groq_model=os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant"),
+            llm_model=os.environ.get("LLM_MODEL", "openai/gpt-4o-mini"),
             fal_tts_model=os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
         )
 
@@ -46,7 +42,6 @@ class Config:
             ("LIVEKIT_URL", self.livekit_url),
             ("LIVEKIT_API_KEY", self.livekit_api_key),
             ("LIVEKIT_API_SECRET", self.livekit_api_secret),
-            ("GROQ_API_KEY", self.groq_api_key),
             ("FAL_AI_API_KEY", self.fal_api_key),
         ]
 

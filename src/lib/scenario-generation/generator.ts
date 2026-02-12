@@ -5,8 +5,7 @@
  * Handles prompt building, LLM calls, parsing, validation, and cost tracking.
  */
 
-import { generateText } from 'ai'
-import { getModelClient } from '@/lib/llm/client'
+import { generateWithFal } from '@/lib/llm/client'
 import { judgeModel, calculateCostCents } from '@/lib/llm/models'
 import { retryWithBackoff } from '@/lib/llm/retry'
 import { db } from '@/db'
@@ -94,8 +93,8 @@ export async function generateScenarios(
   let result
   try {
     result = await retryWithBackoff(() =>
-      generateText({
-        model: getModelClient(judgeModel),
+      generateWithFal({
+        model: judgeModel,
         prompt,
         temperature: 0.7, // Higher temperature for creativity
       })
@@ -129,11 +128,11 @@ export async function generateScenarios(
   }
 
   // 8. Track tokens and cost
-  const tokensUsed = (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0)
+  const tokensUsed = result.usage.totalTokens
   const costCents = calculateCostCents(
     judgeModel,
-    result.usage?.inputTokens ?? 0,
-    result.usage?.outputTokens ?? 0
+    result.usage.promptTokens,
+    result.usage.completionTokens
   )
 
   const durationMs = Date.now() - startTime
@@ -190,19 +189,31 @@ function extractDomain(
 ): string {
   const combined = `${name} ${systemPrompt} ${tags.join(' ')}`.toLowerCase()
 
-  // Common domain patterns
-  const domainPatterns: Record<string, string> = {
-    pizza: 'pizza ordering',
-    tech: 'technical support',
-    support: 'customer support',
-    travel: 'travel booking',
-    sales: 'sales',
-    booking: 'booking',
-    ecommerce: 'e-commerce',
-    'customer service': 'customer service',
-  }
+  // Domain patterns sorted by keyword length (longest first) to avoid partial matches
+  const domainPatterns: [string, string][] = [
+    ['teknik destek', 'teknik destek'],
+    ['müşteri hizmetleri', 'müşteri hizmetleri'],
+    ['customer service', 'müşteri hizmetleri'],
+    ['rezervasyon', 'seyahat rezervasyonu'],
+    ['e-ticaret', 'e-ticaret'],
+    ['ecommerce', 'e-ticaret'],
+    ['sipariş', 'pizza siparişi'],
+    ['siparis', 'pizza siparişi'],
+    ['seyahat', 'seyahat rezervasyonu'],
+    ['müşteri', 'müşteri hizmetleri'],
+    ['musteri', 'müşteri hizmetleri'],
+    ['travel', 'seyahat rezervasyonu'],
+    ['booking', 'seyahat rezervasyonu'],
+    ['pizza', 'pizza siparişi'],
+    ['satış', 'satış'],
+    ['satis', 'satış'],
+    ['sales', 'satış'],
+    ['tech', 'teknik destek'],
+    ['support', 'müşteri hizmetleri'],
+    ['customer', 'müşteri hizmetleri'],
+  ]
 
-  for (const [keyword, domain] of Object.entries(domainPatterns)) {
+  for (const [keyword, domain] of domainPatterns) {
     if (combined.includes(keyword)) {
       return domain
     }
@@ -210,7 +221,7 @@ function extractDomain(
 
   // Fallback: use first word from agent name
   const firstWord = name.split(' ')[0]
-  return firstWord.toLowerCase() || 'customer service'
+  return firstWord.toLowerCase() || 'müşteri hizmetleri'
 }
 
 /**

@@ -99,7 +99,7 @@ Yapman gerekenler:
 
 Doğal ve yardımsever ol. Müşteri kararsızsa önerilerde bulun.
 ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
-    model: "gemini-2.0-flash",
+    model: "openai/gpt-4o-mini",
     temperature: 0.7,
     passThreshold: 6.0,
     createdAt: daysAgo(10),
@@ -121,7 +121,7 @@ Kurallar:
 - Aramayı bitirmeden önce sorunun çözüldüğünü onayla
 
 ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-4o-mini",
     temperature: 0.5,
     passThreshold: 6.0,
     createdAt: daysAgo(9),
@@ -144,7 +144,7 @@ Yapman gerekenler:
 - Seyahat konusunda heyecanlı ol — heyecan ver!
 
 ÖNEMLİ: Yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş.`,
-    model: "gpt-4o",
+    model: "openai/gpt-4o-mini",
     temperature: 0.8,
     passThreshold: 6.0,
     createdAt: daysAgo(8),

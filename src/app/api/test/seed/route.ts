@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => ({}));
-  const model = body.model || "gemini-2.0-flash";
+  const model = body.model || "openai/gpt-4o-mini";
 
   const [agent] = await db
     .insert(agents)
