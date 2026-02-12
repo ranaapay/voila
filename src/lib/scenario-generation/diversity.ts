@@ -171,7 +171,7 @@ function calculateTagOverlap(tags1: string[], tags2: string[]): number {
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
-    .replace(/[^\w\s]/g, ' ') // Replace punctuation with spaces
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ') // Replace punctuation with spaces (Unicode-aware for Turkish chars)
     .split(/\s+/)
     .filter(word => word.length > 2) // Ignore very short words (a, is, to, etc.)
 }
