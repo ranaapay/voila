@@ -1,14 +1,12 @@
 import { notFound } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TranscriptViewer } from "@/components/conversations/transcript-viewer";
 import { ScorePanel } from "@/components/conversations/score-panel";
-import { AudioFeaturesPanel } from "@/components/audio/audio-features-panel";
-import { InterruptionMetricsPanel } from "@/components/audio/interruption-metrics-panel";
 import { VoilaScoreBadge } from "@/components/score/voila-score-badge";
 import { DimensionBars } from "@/components/score/dimension-bars";
-import { LatencyCard } from "@/components/telemetry/latency-card";
-import { TimelineVisualization } from "@/components/telemetry/timeline-visualization";
+import { SessionPlayer } from "@/components/telemetry/session-player";
+import { AnalysisPanel } from "@/components/telemetry/analysis-panel";
+import { LedIndicator } from "@/components/hardware/led-indicator";
+import { SectionHeading } from "@/components/hardware/section-heading";
 import { getConversation } from "../actions";
 import { db } from "@/db";
 import { voiceTelemetry, livekitSessions } from "@/db/schema";
@@ -52,11 +50,6 @@ export default async function ConversationDetailPage({
   const audioUpload = conversation.audioUpload;
   const agent = conversation.agent;
 
-  // Get Turn-Taking Quality score if available
-  const turnTakingScore = evaluation?.scores.find(
-    (s) => s.metricName === "Turn-Taking Quality"
-  )?.score;
-
   // Fetch voice telemetry and egress info for livekit conversations
   let telemetryData: {
     turnTelemetry: TurnTelemetry[];
@@ -99,150 +92,109 @@ export default async function ConversationDetailPage({
     minute: "2-digit",
   }).format(conversation.createdAt);
 
+  const sourceLabel =
+    conversation.source === "import"
+      ? "API Import"
+      : conversation.source === "upload"
+        ? "Audio Upload"
+        : conversation.source === "livekit"
+          ? "LiveKit Voice"
+          : "Simulation";
+
   return (
     <div className="space-y-6">
+      {/* ── Header ── */}
       <div>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-          <Link href="/conversations" className="hover:underline">
-            Back to Conversations
-          </Link>
-        </div>
-        <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">{title}</h1>
-        <div className="mt-2 flex items-center gap-3">
-          <Badge variant="outline">
-            {conversation.source === "import" ? "API Import" : conversation.source === "upload" ? "Audio Upload" : conversation.source === "livekit" ? "LiveKit Voice" : "Simulation"}
-          </Badge>
-          <Badge
-            variant={
-              conversation.status === "completed" ? "default" : "destructive"
-            }
-          >
-            {conversation.status}
-          </Badge>
-          <span className="text-sm text-muted-foreground">
-            {conversation.turnCount} turns
-          </span>
-          <span className="text-sm text-muted-foreground">
-            {formattedDate}
-          </span>
+        <Link
+          href="/conversations"
+          className="text-[11px] font-bold uppercase tracking-wider text-[#555] hover:text-[#888] transition-colors"
+        >
+          &larr; Back to Conversations
+        </Link>
+        <div className="flex items-start justify-between mt-2">
+          <div>
+            <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">
+              {title}
+            </h1>
+            <div className="mt-2 flex items-center gap-3">
+              <LedIndicator
+                status={conversation.status === "completed" ? "completed" : conversation.status === "running" ? "running" : conversation.status === "failed" ? "failed" : "pending"}
+                label={conversation.status}
+              />
+              <span className="lcd-badge">{sourceLabel}</span>
+              <span className="text-[11px] text-[#666] font-mono tabular-nums">
+                {conversation.turnCount} turns
+              </span>
+              <span className="text-[11px] text-[#555] font-mono">
+                {formattedDate}
+              </span>
+            </div>
+          </div>
+          {telemetryData?.voilaScore && (
+            <VoilaScoreBadge
+              score={telemetryData.voilaScore.overall}
+              grade={telemetryData.voilaScore.grade}
+            />
+          )}
         </div>
       </div>
 
-      {audioUpload && (
-        <Card>
-          <CardContent className="p-4">
-            <audio
-              controls
-              className="w-full"
-              src={`/api/audio/${audioUpload.id}/file`}
-            >
-              Your browser does not support the audio element.
-            </audio>
-          </CardContent>
-        </Card>
-      )}
-
+      {/* ── Session Player + Timeline ── */}
       {egressAudioUrl && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Session Recording</CardTitle>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <audio
-              controls
-              className="w-full"
-              src={egressAudioUrl}
-            >
-              Your browser does not support the audio element.
-            </audio>
-          </CardContent>
-        </Card>
+        <SessionPlayer
+          audioUrl={egressAudioUrl}
+          label="Session Recording"
+          turns={telemetryData?.turnTelemetry}
+          totalDurationMs={telemetryData?.sessionTelemetry?.totalDurationMs}
+        />
       )}
-
-      {/* Interruption Metrics - Show prominently when available */}
-      {audioFeatures && audioFeatures.totalInterruptions > 0 && (
-        <InterruptionMetricsPanel
-          audioFeatures={audioFeatures}
-          turnTakingScore={turnTakingScore}
+      {audioUpload && !egressAudioUrl && (
+        <SessionPlayer
+          audioUrl={`/api/audio/${audioUpload.id}/file`}
+          label="Audio Playback"
         />
       )}
 
-      {/* Voila Score Section - Only for LiveKit conversations with telemetry */}
+      {/* ── Voila Score Dimensions (LiveKit only) ── */}
       {telemetryData?.voilaScore && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Voila Score</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid gap-6 md:grid-cols-2">
-              <VoilaScoreBadge
-                score={telemetryData.voilaScore.overall}
-                grade={telemetryData.voilaScore.grade}
-              />
-              <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
-            </div>
-
-            {telemetryData.sessionTelemetry && (
-              <LatencyCard
-                avgMs={telemetryData.sessionTelemetry.avgResponseMs}
-                p50Ms={telemetryData.sessionTelemetry.p50ResponseMs}
-                p95Ms={telemetryData.sessionTelemetry.p95ResponseMs}
-                maxMs={telemetryData.sessionTelemetry.maxResponseMs}
-              />
-            )}
-
-            {telemetryData.turnTelemetry.length > 0 && telemetryData.sessionTelemetry && (
-              <TimelineVisualization
-                turns={telemetryData.turnTelemetry}
-                totalDurationMs={telemetryData.sessionTelemetry.totalDurationMs}
-              />
-            )}
-          </CardContent>
-        </Card>
+        <div className="glass-bezel">
+          <SectionHeading className="!mb-6">Dimensions</SectionHeading>
+          <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
+        </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <Card>
-            <CardHeader>
-              <CardTitle>Transcript</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {transcript.length > 0 ? (
-                <TranscriptViewer transcript={transcript} />
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No transcript available.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+      {/* ── Analysis ── */}
+      <AnalysisPanel
+        sessionTelemetry={telemetryData?.sessionTelemetry}
+        audioFeatures={audioFeatures}
+      />
 
-        <div className="space-y-6">
-          {evaluation ? (
-            <ScorePanel
-              overallScore={evaluation.overallScore}
-              passFail={evaluation.passFail}
-              scores={scoredWithCategory}
-            />
+      {/* ── Transcript + Evaluation (50/50) ── */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="glass-bezel">
+          <SectionHeading>Transcript</SectionHeading>
+          {transcript.length > 0 ? (
+            <TranscriptViewer transcript={transcript} />
           ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle>Evaluation</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">
-                  No evaluation results yet.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          {audioFeatures && (
-            <AudioFeaturesPanel audioFeatures={audioFeatures} />
+            <p className="text-[11px] text-[#555]">
+              No transcript available.
+            </p>
           )}
         </div>
+        {evaluation ? (
+          <ScorePanel
+            overallScore={evaluation.overallScore}
+            passFail={evaluation.passFail}
+            scores={scoredWithCategory}
+          />
+        ) : (
+          <div className="glass-bezel">
+            <SectionHeading className="!mb-2">Evaluation</SectionHeading>
+            <p className="text-[11px] text-[#555]">
+              No evaluation results yet.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

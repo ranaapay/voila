@@ -37,6 +37,7 @@ yarn-error.log*
 
 # uploads
 /uploads/
+/oguzhan/
 
 # database
 *.db

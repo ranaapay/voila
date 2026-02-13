@@ -1,7 +1,8 @@
 import { Upload, FileJson } from "lucide-react";
 import { getAllConversations } from "./actions";
 import { UploadedConversationList } from "@/components/conversations/uploaded-conversation-list";
-import { HardwareButton } from "@/components/hardware/hardware-button";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 
 export default async function ConversationsPage({
   searchParams,
@@ -31,14 +32,18 @@ export default async function ConversationsPage({
           </p>
         </div>
         <div className="flex gap-2">
-          <HardwareButton href="/conversations/import-livekit">
-            <FileJson className="h-4 w-4" />
-            Import LiveKit
-          </HardwareButton>
-          <HardwareButton href="/conversations/upload">
-            <Upload className="h-4 w-4" />
-            Upload Audio
-          </HardwareButton>
+          <Button variant="secondary" asChild>
+            <Link href="/conversations/import-livekit">
+              <FileJson className="h-4 w-4" />
+              Import LiveKit
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href="/conversations/upload">
+              <Upload className="h-4 w-4" />
+              Upload Audio
+            </Link>
+          </Button>
         </div>
       </div>
 
@@ -49,10 +54,12 @@ export default async function ConversationsPage({
             Upload an audio recording or import conversations via the API.
           </p>
           <div className="mt-4 inline-block">
-            <HardwareButton href="/conversations/upload">
-              <Upload className="h-4 w-4" />
-              Upload Audio
-            </HardwareButton>
+            <Button asChild>
+              <Link href="/conversations/upload">
+                <Upload className="h-4 w-4" />
+                Upload Audio
+              </Link>
+            </Button>
           </div>
         </div>
       ) : (

@@ -1,7 +1,8 @@
 import { ExperimentCard } from "@/components/experiments/experiment-card";
-import { HardwareButton } from "@/components/hardware/hardware-button";
+import { Button } from "@/components/ui/button";
 import { getExperiments } from "./actions";
 import { Plus } from "lucide-react";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,12 @@ export default async function ExperimentsPage() {
             Compare test runs side by side to analyze performance differences.
           </p>
         </div>
-        <HardwareButton href="/experiments/new">
-          <Plus className="h-4 w-4" />
-          New Experiment
-        </HardwareButton>
+        <Button asChild>
+          <Link href="/experiments/new">
+            <Plus className="h-4 w-4" />
+            New Experiment
+          </Link>
+        </Button>
       </div>
 
       {experiments.length === 0 ? (
@@ -30,10 +33,12 @@ export default async function ExperimentsPage() {
             Create one to compare test runs side by side.
           </p>
           <div className="mt-4 inline-block">
-            <HardwareButton href="/experiments/new">
-              <Plus className="h-4 w-4" />
-              New Experiment
-            </HardwareButton>
+            <Button asChild>
+              <Link href="/experiments/new">
+                <Plus className="h-4 w-4" />
+                New Experiment
+              </Link>
+            </Button>
           </div>
         </div>
       ) : (

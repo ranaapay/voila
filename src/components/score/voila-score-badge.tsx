@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils";
-import { Card, CardContent } from "@/components/ui/card";
 
 interface VoilaScoreBadgeProps {
   score: number;
@@ -7,19 +6,10 @@ interface VoilaScoreBadgeProps {
   size?: "sm" | "md" | "lg";
 }
 
-const gradeColors: Record<string, string> = {
-  "A+": "bg-green-500 text-white",
-  A: "bg-green-400 text-white",
-  B: "bg-blue-500 text-white",
-  C: "bg-yellow-500 text-white",
-  D: "bg-orange-500 text-white",
-  F: "bg-red-500 text-white",
-};
-
 const sizeStyles = {
-  sm: { score: "text-2xl", grade: "text-xs px-2 py-0.5" },
-  md: { score: "text-4xl", grade: "text-sm px-3 py-1" },
-  lg: { score: "text-6xl", grade: "text-base px-4 py-1.5" },
+  sm: "text-[20px] !px-5 !py-2 gap-2",
+  md: "text-[28px] !px-8 !py-3 gap-3",
+  lg: "text-[36px] !px-10 !py-4 gap-3",
 };
 
 export function VoilaScoreBadge({
@@ -27,25 +17,14 @@ export function VoilaScoreBadge({
   grade,
   size = "md",
 }: VoilaScoreBadgeProps) {
-  const styles = sizeStyles[size];
-  const colorClass = gradeColors[grade] ?? "bg-muted text-muted-foreground";
-
   return (
-    <Card>
-      <CardContent className="flex items-center justify-center gap-4">
-        <span className={cn("font-bold tabular-nums", styles.score)}>
-          {score}
-        </span>
-        <span
-          className={cn(
-            "rounded-full font-semibold shrink-0",
-            styles.grade,
-            colorClass
-          )}
-        >
-          {grade}
-        </span>
-      </CardContent>
-    </Card>
+    <div className={cn("lcd-panel inline-flex items-center shrink-0", sizeStyles[size])}>
+      <span className="relative z-[2] font-light tabular-nums text-lcd-ink leading-[1]">
+        {score}
+      </span>
+      <span className="relative z-[2] bg-[rgba(0,0,0,0.2)] text-lcd-ink font-bold text-[0.45em] leading-[1] uppercase tracking-wide px-[0.4em] py-[0.25em] rounded-sm">
+        {grade}
+      </span>
+    </div>
   );
 }

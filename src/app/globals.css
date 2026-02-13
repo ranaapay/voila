@@ -158,7 +158,7 @@
       rgba(0, 0, 0, 0.1) 3px
     );
     pointer-events: none;
-    z-index: 1;
+    z-index: 3;
   }
 
   /* LCD Strip - dark data readout */
@@ -358,6 +358,40 @@
     align-items: center;
     gap: 6px;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+
+  /* Waveform Player */
+  .waveform-play-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #2a2a2d 0%, #1d1d1f 100%);
+    color: #D4D4D8;
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+      0 2px 4px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+    transition: all 0.1s;
+  }
+  .waveform-play-btn:hover {
+    background: linear-gradient(180deg, #363639 0%, #252528 100%);
+    color: #fff;
+  }
+  .waveform-play-btn:active {
+    transform: scale(0.95);
+    background: #18181a;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Red playhead glow */
+  .waveform-container [data-testid="cursor"],
+  .waveform-container > div > div:last-child {
+    box-shadow: 0 0 8px rgba(255, 51, 51, 0.5) !important;
   }
 
   /* Main Content Area */

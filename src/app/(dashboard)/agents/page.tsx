@@ -1,7 +1,8 @@
 import { AgentCard } from "@/components/agents/agent-card";
-import { HardwareButton } from "@/components/hardware/hardware-button";
+import { Button } from "@/components/ui/button";
 import { getAgents } from "./actions";
 import { Plus } from "lucide-react";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,12 @@ export default async function AgentsPage() {
             Manage your voice AI agents and their configurations.
           </p>
         </div>
-        <HardwareButton href="/agents/new">
-          <Plus className="h-4 w-4" />
-          New Agent
-        </HardwareButton>
+        <Button asChild>
+          <Link href="/agents/new">
+            <Plus className="h-4 w-4" />
+            New Agent
+          </Link>
+        </Button>
       </div>
 
       {agents.length === 0 ? (
@@ -30,10 +33,12 @@ export default async function AgentsPage() {
             Create your first voice AI agent to get started.
           </p>
           <div className="mt-4 inline-block">
-            <HardwareButton href="/agents/new">
-              <Plus className="h-4 w-4" />
-              Create Agent
-            </HardwareButton>
+            <Button asChild>
+              <Link href="/agents/new">
+                <Plus className="h-4 w-4" />
+                Create Agent
+              </Link>
+            </Button>
           </div>
         </div>
       ) : (

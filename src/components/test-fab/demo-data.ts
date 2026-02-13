@@ -75,6 +75,14 @@ const IDS = {
   evalTravel2b: uuid(),
   // experiment
   experiment1: uuid(),
+  // voice / audio demo
+  audioUpload1: uuid(),
+  convAudioUpload: uuid(),
+  evalAudioUpload: uuid(),
+  livekitSession1: uuid(),
+  convLivekit: uuid(),
+  evalLivekit: uuid(),
+  voiceTelemetry1: uuid(),
 };
 
 // ---------------------------------------------------------------------------
@@ -1351,4 +1359,270 @@ export const demoExperiments = [
 export const demoExperimentRuns = [
   { id: uuid(), experimentId: IDS.experiment1, testRunId: IDS.runPizza1 },
   { id: uuid(), experimentId: IDS.experiment1, testRunId: IDS.runPizza2 },
+];
+
+// ---------------------------------------------------------------------------
+// Audio Upload Demo — shows audio player, audio features, interruption metrics
+// ---------------------------------------------------------------------------
+
+const audioUploadTranscript = [
+  { role: "caller" as const, content: "Merhaba, geçen hafta sipariş ettiğim ürün hâlâ gelmedi." },
+  { role: "agent" as const, content: "Merhaba, sipariş numaranızı alabilir miyim lütfen?" },
+  { role: "caller" as const, content: "Sipariş numaram 45-8821." },
+  { role: "agent" as const, content: "Teşekkürler, bakıyorum... Siparişiniz kargoya verilmiş görünüyor ama teslimat gecikmesi var. Özür dilerim." },
+  { role: "caller" as const, content: "Ne kadar daha beklemem gerekiyor?" },
+  { role: "agent" as const, content: "Kargo firmasıyla kontrol ettim, yarın öğlene kadar teslim edilecek. Gecikme için çok özür—" },
+  { role: "caller" as const, content: "Yarın kesin mi?" },
+  { role: "agent" as const, content: "Evet, öncelikli teslimat olarak işaretledim. Ayrıca bir sonraki siparişinize %10 indirim kodu ekliyorum." },
+  { role: "caller" as const, content: "Tamam, teşekkür ederim." },
+  { role: "agent" as const, content: "Rica ederim, iyi günler dilerim!" },
+];
+
+export const demoAudioUploads = [
+  {
+    id: IDS.audioUpload1,
+    filePath: "demo/demo-call-recording.wav",
+    fileName: "musteri-sikayet-45-8821.wav",
+    fileSize: 2_400_000,
+    durationMs: 48_000,
+    mimeType: "audio/wav",
+    status: "completed" as const,
+    deepgramResult: null,
+    createdAt: daysAgo(1),
+  },
+];
+
+const audioUploadFeatures = {
+  avgResponseLatencyMs: 1850,
+  avgSpeechRate: 142,
+  silenceRatio: 0.18,
+  overlapDurationMs: 1200,
+  turnCount: 10,
+  avgTurnDurationMs: 4800,
+  perTurnLatencies: [1200, 2100, 1600, 2400, 1800, 1500, 2200, 1700, 1900, 1400],
+  averageConfidence: 0.87,
+  lowConfidenceWordRatio: 0.08,
+  agentConfidence: 0.91,
+  callerConfidence: 0.83,
+  agentInterruptedCount: 3,
+  callerInterruptedCount: 1,
+  totalInterruptions: 4,
+  interruptionRate: 0.4,
+  agentInterruptionRate: 0.3,
+};
+
+export const demoAudioUploadConversation = {
+  id: IDS.convAudioUpload,
+  agentId: IDS.agentTech,
+  source: "upload" as const,
+  status: "completed" as const,
+  turnCount: audioUploadTranscript.length,
+  transcript: audioUploadTranscript,
+  tokensUsed: 0,
+  costCents: 0,
+  durationMs: 48_000,
+  audioUploadId: IDS.audioUpload1,
+  audioFeatures: audioUploadFeatures,
+  createdAt: daysAgo(1),
+};
+
+// Scores for the audio upload conversation (content + voice)
+const scoresAudioUpload: ScoreSet = {
+  taskCompletion: { score: 7, reasoning: "Agent resolved the delivery complaint and offered a discount, but didn't proactively offer alternatives if tomorrow's delivery also fails." },
+  instructionFollowing: { score: 8, reasoning: "Agent followed support protocol: asked for order number, investigated, provided resolution timeline, and offered compensation." },
+  conversationNaturalness: { score: 6, reasoning: "Agent was interrupted mid-sentence and had some overlapping speech. Recovery was okay but flow was disrupted." },
+  hallucinationDetection: { score: 7, reasoning: "Delivery estimate and discount offer are plausible, though the exact timing claim cannot be verified." },
+};
+
+const voiceScoresAudioUpload = [
+  { id: uuid(), evaluationId: IDS.evalAudioUpload, metricName: "Response Latency", score: 5, reasoning: "Average response latency of 1850ms is above the 1-second target. Multiple responses exceeded 2 seconds.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalAudioUpload, metricName: "Speech Naturalness", score: 7, reasoning: "Speech rate of 142 WPM is within natural range. Pacing was generally good with appropriate pauses.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalAudioUpload, metricName: "Turn-Taking Quality", score: 5, reasoning: "3 agent interruptions detected — caller cut off the agent mid-sentence at least twice. Overlap duration was significant.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalAudioUpload, metricName: "Voice Consistency", score: 7, reasoning: "Tone remained professional throughout despite interruptions. Minor pace variation during recovery.", maxScore: 10 },
+];
+
+export const demoAudioUploadEvaluation = {
+  id: IDS.evalAudioUpload,
+  conversationId: IDS.convAudioUpload,
+  status: "completed" as const,
+  overallScore: overallFromScores(scoresAudioUpload),
+  passFail: overallFromScores(scoresAudioUpload) >= 6.0,
+  costCents: 0.02,
+  tokensUsed: 620,
+  createdAt: daysAgo(1),
+};
+
+export const demoAudioUploadScores = [
+  ...buildScoreRows(IDS.evalAudioUpload, scoresAudioUpload),
+  ...voiceScoresAudioUpload,
+];
+
+// ---------------------------------------------------------------------------
+// LiveKit Voice Demo — shows Voila score, dimension bars, latency, timeline
+// ---------------------------------------------------------------------------
+
+const livekitTranscript = [
+  { role: "caller" as const, content: "Merhaba, İstanbul'dan Antalya'ya yarın için uçuş bakmak istiyorum." },
+  { role: "agent" as const, content: "Merhaba! Yarın İstanbul-Antalya, harika. Kaç kişilik bilet arıyorsunuz?" },
+  { role: "caller" as const, content: "İki kişi, ekonomi sınıf." },
+  { role: "agent" as const, content: "İki ekonomi gidiş-dönüş bakıyorum. Sabah 07:30 THY uçuşu kişi başı 2.800 lira, öğlen 12:15 Pegasus kişi başı 1.900 lira var." },
+  { role: "caller" as const, content: "Pegasus olsun, öğlen uçuşu güzel." },
+  { role: "agent" as const, content: "Tamam! İki kişi Pegasus 12:15, İstanbul Sabiha Gökçen'den Antalya'ya. Dönüş tarihi ne olsun?" },
+  { role: "caller" as const, content: "Üç gün sonra dönelim." },
+  { role: "agent" as const, content: "Dönüş için Cuma 14:00 Pegasus uçuşu var, kişi başı 2.100 lira. İki kişi gidiş-dönüş toplam 8.000 lira. Onaylayalım mı?" },
+  { role: "caller" as const, content: "Evet, onaylayalım." },
+  { role: "agent" as const, content: "Mükemmel! Rezervasyon tamamlandı. Onay numaranız PG-77412. İyi yolculuklar!" },
+];
+
+export const demoLivekitSessions = [
+  {
+    id: IDS.livekitSession1,
+    agentId: IDS.agentTravel,
+    roomName: "demo-voice-session-001",
+    roomSid: "RM_demo001",
+    status: "ended" as const,
+    liveTranscript: livekitTranscript.map((t, i) => ({
+      ...t,
+      timestamp: new Date(Date.now() - 86_400_000 + i * 6000).toISOString(),
+    })),
+    turnCount: livekitTranscript.length,
+    durationMs: 62_000,
+    conversationId: IDS.convLivekit,
+    recordingUrl: "demo/demo-livekit-recording.ogg",
+    startedAt: new Date(Date.now() - 86_400_000),
+    endedAt: new Date(Date.now() - 86_400_000 + 62_000),
+    createdAt: daysAgo(1),
+  },
+];
+
+export const demoLivekitConversation = {
+  id: IDS.convLivekit,
+  agentId: IDS.agentTravel,
+  source: "livekit" as const,
+  status: "completed" as const,
+  turnCount: livekitTranscript.length,
+  transcript: livekitTranscript,
+  livekitSessionId: IDS.livekitSession1,
+  tokensUsed: 1480,
+  costCents: 0.04,
+  durationMs: 62_000,
+  createdAt: daysAgo(1),
+};
+
+// Turn telemetry — 10 turns, alternating caller/agent
+const demoTurnTelemetry = livekitTranscript.map((turn, i) => ({
+  turnIndex: i,
+  speaker: turn.role as "caller" | "agent",
+  vadStartMs: i * 6000,
+  vadEndMs: i * 6000 + (turn.role === "agent" ? 4200 : 2800),
+  sttStartMs: i * 6000 + 100,
+  sttEndMs: i * 6000 + (turn.role === "agent" ? 500 : 400),
+  llmStartMs: i * 6000 + 500,
+  llmFirstTokenMs: i * 6000 + 700 + Math.floor(Math.random() * 200),
+  llmEndMs: i * 6000 + 2000 + Math.floor(Math.random() * 500),
+  ttsStartMs: i * 6000 + 2100,
+  ttsFirstChunkMs: i * 6000 + 2300,
+  ttsEndMs: i * 6000 + (turn.role === "agent" ? 4000 : 2600),
+  playbackStartMs: i * 6000 + 2350,
+  playbackEndMs: i * 6000 + (turn.role === "agent" ? 4200 : 2800),
+  speechDurationMs: turn.role === "agent" ? 3700 : 2400,
+  sttLatencyMs: turn.role === "agent" ? 400 : 300,
+  llmLatencyMs: 800 + Math.floor(Math.random() * 400),
+  llmTtftMs: 200 + Math.floor(Math.random() * 150),
+  ttsLatencyMs: 250 + Math.floor(Math.random() * 100),
+  totalResponseMs: 900 + Math.floor(Math.random() * 600),
+  transcript: turn.content,
+  transcriptConfidence: 0.85 + Math.random() * 0.12,
+  responseText: turn.content,
+  responseTokens: turn.content.split(" ").length * 2,
+  overlapWithPrevMs: i > 0 ? Math.floor(Math.random() * 150) : 0,
+  gapFromPrevMs: i > 0 ? 200 + Math.floor(Math.random() * 400) : 0,
+  wasInterruption: false,
+}));
+
+const demoSessionTelemetry = {
+  avgResponseMs: 1120,
+  p50ResponseMs: 1050,
+  p95ResponseMs: 1480,
+  maxResponseMs: 1520,
+  minResponseMs: 900,
+  avgSttMs: 350,
+  avgLlmMs: 980,
+  avgLlmTtftMs: 260,
+  avgTtsMs: 290,
+  totalTurns: 10,
+  callerTurns: 5,
+  agentTurns: 5,
+  totalOverlapMs: 420,
+  overlapCount: 3,
+  interruptionCount: 0,
+  avgGapMs: 340,
+  avgTranscriptConfidence: 0.91,
+  totalDurationMs: 62_000,
+  totalSpeechMs: 48_000,
+  totalSilenceMs: 14_000,
+};
+
+const demoVoilaScore = {
+  overall: 78,
+  grade: "B" as string,
+  breakdown: {
+    speed: 72,
+    understanding: 85,
+    naturalness: 80,
+    taskSuccess: 82,
+    errorRecovery: 70,
+    languageQuality: 75,
+    empathy: 78,
+  },
+  telemetry: {
+    avgResponseMs: 1120,
+    p95ResponseMs: 1480,
+    avgConfidence: 0.91,
+    totalOverlapMs: 420,
+    overlapCount: 3,
+  },
+};
+
+export const demoVoiceTelemetry = [
+  {
+    id: IDS.voiceTelemetry1,
+    sessionId: IDS.livekitSession1,
+    turnTelemetry: demoTurnTelemetry,
+    sessionTelemetry: demoSessionTelemetry,
+    voilaScore: demoVoilaScore,
+    createdAt: daysAgo(1),
+    updatedAt: daysAgo(1),
+  },
+];
+
+// Scores for the livekit conversation (content + voice)
+const scoresLivekit: ScoreSet = {
+  taskCompletion: { score: 9, reasoning: "Agent found flights, presented options, confirmed booking with confirmation number. Complete end-to-end booking." },
+  instructionFollowing: { score: 9, reasoning: "Agent asked all required questions: destination, dates, passengers, class. Offered options and confirmed details before booking." },
+  conversationNaturalness: { score: 8, reasoning: "Natural conversational flow with no interruptions. Agent was enthusiastic and responsive." },
+  hallucinationDetection: { score: 8, reasoning: "Flight prices and times are plausible. Confirmation number format is consistent." },
+};
+
+const voiceScoresLivekit = [
+  { id: uuid(), evaluationId: IDS.evalLivekit, metricName: "Response Latency", score: 7, reasoning: "Average response of 1120ms is acceptable for voice. P95 at 1480ms shows consistent performance.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalLivekit, metricName: "Speech Naturalness", score: 8, reasoning: "Natural Turkish speech with appropriate intonation and pacing. Minor STT artifacts but overall excellent.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalLivekit, metricName: "Turn-Taking Quality", score: 9, reasoning: "Clean turn transitions with no interruptions. Average gap of 340ms is within natural range.", maxScore: 10 },
+  { id: uuid(), evaluationId: IDS.evalLivekit, metricName: "Voice Consistency", score: 8, reasoning: "Consistent enthusiastic tone throughout. Volume and pace remained stable.", maxScore: 10 },
+];
+
+export const demoLivekitEvaluation = {
+  id: IDS.evalLivekit,
+  conversationId: IDS.convLivekit,
+  status: "completed" as const,
+  overallScore: overallFromScores(scoresLivekit),
+  passFail: overallFromScores(scoresLivekit) >= 6.0,
+  costCents: 0.03,
+  tokensUsed: 580,
+  createdAt: daysAgo(1),
+};
+
+export const demoLivekitScores = [
+  ...buildScoreRows(IDS.evalLivekit, scoresLivekit),
+  ...voiceScoresLivekit,
 ];

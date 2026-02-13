@@ -6,7 +6,7 @@ import { eq, desc, inArray, and, gte, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { deleteUploadedFile } from "@/lib/audio/file-handler";
 
-export type ConversationSource = "upload" | "import";
+export type ConversationSource = "upload" | "import" | "livekit";
 
 export interface ConversationFilters {
   source?: "all" | "upload" | "import";
@@ -23,7 +23,7 @@ export async function getAllConversations(filters: ConversationFilters = {}) {
   const results = await db.query.conversations.findMany({
     where: and(
       // Only non-simulation conversations
-      inArray(conversations.source, ["upload", "import"]),
+      inArray(conversations.source, ["upload", "import", "livekit"]),
       // Source filter
       filters.source && filters.source !== "all"
         ? eq(conversations.source, filters.source)

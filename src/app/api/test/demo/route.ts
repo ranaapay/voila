@@ -12,6 +12,8 @@ import {
   experimentRuns,
   audioUploads,
   metrics,
+  livekitSessions,
+  voiceTelemetry,
 } from "@/db/schema";
 import { deleteUploadedFile } from "@/lib/audio/file-handler";
 import {
@@ -24,6 +26,15 @@ import {
   demoEvaluationScores,
   demoExperiments,
   demoExperimentRuns,
+  demoAudioUploads,
+  demoAudioUploadConversation,
+  demoAudioUploadEvaluation,
+  demoAudioUploadScores,
+  demoLivekitSessions,
+  demoLivekitConversation,
+  demoLivekitEvaluation,
+  demoLivekitScores,
+  demoVoiceTelemetry,
 } from "@/components/test-fab/demo-data";
 
 // Default metrics (same as src/db/seed.ts but importable)
@@ -149,7 +160,9 @@ export async function POST() {
 
   await db.delete(evaluationScores);
   await db.delete(evaluations);
+  await db.delete(voiceTelemetry);
   await db.delete(conversations);
+  await db.delete(livekitSessions);
   await db.delete(audioUploads);
   await db.delete(experimentRuns);
   await db.delete(experiments);
@@ -176,6 +189,14 @@ export async function POST() {
   await db.insert(evaluationScores).values(demoEvaluationScores);
   await db.insert(experiments).values(demoExperiments);
   await db.insert(experimentRuns).values(demoExperimentRuns);
+
+  // 4. Insert voice / audio demo data
+  await db.insert(audioUploads).values(demoAudioUploads);
+  await db.insert(livekitSessions).values(demoLivekitSessions);
+  await db.insert(conversations).values([demoAudioUploadConversation, demoLivekitConversation]);
+  await db.insert(voiceTelemetry).values(demoVoiceTelemetry);
+  await db.insert(evaluations).values([demoAudioUploadEvaluation, demoLivekitEvaluation]);
+  await db.insert(evaluationScores).values([...demoAudioUploadScores, ...demoLivekitScores]);
 
   return NextResponse.json({ success: true });
 }

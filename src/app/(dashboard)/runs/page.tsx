@@ -1,7 +1,8 @@
 import { RunCard } from "@/components/runs/run-card";
-import { HardwareButton } from "@/components/hardware/hardware-button";
+import { Button } from "@/components/ui/button";
 import { getTestRuns } from "./actions";
 import { Plus } from "lucide-react";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +18,12 @@ export default async function RunsPage() {
             View and manage your test runs.
           </p>
         </div>
-        <HardwareButton href="/runs/new">
-          <Plus className="h-4 w-4" />
-          New Run
-        </HardwareButton>
+        <Button asChild>
+          <Link href="/runs/new">
+            <Plus className="h-4 w-4" />
+            New Run
+          </Link>
+        </Button>
       </div>
 
       {runs.length === 0 ? (
@@ -30,10 +33,12 @@ export default async function RunsPage() {
             Create agents and scenarios first, then start a test run.
           </p>
           <div className="mt-4 inline-block">
-            <HardwareButton href="/runs/new">
-              <Plus className="h-4 w-4" />
-              Create Test Run
-            </HardwareButton>
+            <Button asChild>
+              <Link href="/runs/new">
+                <Plus className="h-4 w-4" />
+                Create Test Run
+              </Link>
+            </Button>
           </div>
         </div>
       ) : (
