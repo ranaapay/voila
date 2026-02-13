@@ -105,23 +105,22 @@ export async function startVoiceTest(
   // Create the session
   const sessionResult = await createSession(params);
 
-  // Start egress recording immediately (before agents join)
-  try {
-    if (isEgressStorageConfigured()) {
-      const egressResult = await startRoomCompositeAudioEgress(
-        sessionResult.roomName,
-        sessionResult.sessionId
-      );
+  // Start egress recording in background (non-blocking so agents dispatch faster)
+  if (isEgressStorageConfigured()) {
+    startRoomCompositeAudioEgress(
+      sessionResult.roomName,
+      sessionResult.sessionId
+    ).then(async (egressResult) => {
       if (egressResult?.egressId) {
         await db
           .update(livekitSessions)
           .set({ egressIds: [egressResult.egressId] })
           .where(eq(livekitSessions.id, sessionResult.sessionId));
+        console.log(`[Orchestrator] Egress started: ${egressResult.egressId}`);
       }
-    }
-  } catch (err) {
-    console.error("Failed to start egress early:", err);
-    // Non-fatal — continue without recording
+    }).catch((err) => {
+      console.error("Failed to start egress:", err);
+    });
   }
 
   return {

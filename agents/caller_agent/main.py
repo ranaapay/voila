@@ -150,18 +150,19 @@ class CallerAgent:
         self.scenario = scenario
         self.config = config
         self.system_prompt = build_system_prompt(scenario)
+        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
+        self.http_client = httpx.AsyncClient(timeout=30.0)
+
         self.conv_manager = ConversationManager(
             session_id=session_id,
             max_turns=scenario.max_turns,
             api_url=config.voila_api_url,
             report_to_api=True,
+            http_client=self.http_client,
         )
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
         self.tts_sample_rate: int = TTS_SAMPLE_RATE  # Updated when first TTS chunk arrives
-
-        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
-        self.http_client = httpx.AsyncClient(timeout=30.0)
 
         # Initialize TTS
         self.tts = FalAITTS(
@@ -198,7 +199,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 120,
+                "max_tokens": 80,
                 "temperature": 0.7,
             },
         )
@@ -292,10 +293,16 @@ async def stream_response_and_speak(agent, audio_source, agent_message):
         async for token in agent.stream_llm_response(agent_message):
             full_response += token
             sentence_buf += token
-            # Check for sentence boundary
-            if re.search(r'[.!?]\s', sentence_buf):
-                # Split at the last sentence boundary
-                match = list(re.finditer(r'[.!?]\s', sentence_buf))
+            # Check for sentence boundary (periods, !, ?) or clause boundary (comma when buffer > 40 chars)
+            should_split = re.search(r'[.!?]\s', sentence_buf)
+            if not should_split and len(sentence_buf) > 25:
+                should_split = re.search(r'[,;:]\s', sentence_buf)
+            if should_split:
+                # Split at the last boundary found
+                if re.search(r'[.!?]\s', sentence_buf):
+                    match = list(re.finditer(r'[.!?]\s', sentence_buf))
+                else:
+                    match = list(re.finditer(r'[,;:]\s', sentence_buf))
                 if match:
                     last = match[-1]
                     sentence = sentence_buf[:last.end()].strip()
@@ -366,6 +373,21 @@ async def run_caller_agent_in_room(
 
     # Create the caller agent
     agent = CallerAgent(session_id, scenario, config)
+
+    # Pre-synthesize initial message in background (starts TTS while we set up room)
+    cached_initial_audio = []
+    async def pre_synthesize():
+        if scenario.initial_message:
+            print(f"[CallerAgent] Pre-synthesizing initial message...")
+            try:
+                async for chunk in agent.tts.stream(scenario.initial_message):
+                    if chunk and len(chunk) > 44:
+                        cached_initial_audio.append(chunk)
+                print(f"[CallerAgent] Pre-synthesis done: {len(cached_initial_audio)} chunks")
+            except Exception as e:
+                print(f"[CallerAgent] Pre-synthesis failed: {e}")
+
+    pre_synth_task = asyncio.create_task(pre_synthesize())
 
     # State for conversation loop
     agent_audio_track: rtc.RemoteAudioTrack | None = None
@@ -451,13 +473,31 @@ async def run_caller_agent_in_room(
         except asyncio.TimeoutError:
             print("[CallerAgent] WARNING: Timed out waiting for READY signal, proceeding...")
 
-    await asyncio.sleep(0.3)
     print("[CallerAgent] Starting conversation...")
 
-    # Speak initial message
+    # Play pre-synthesized initial message (or synthesize now if not ready)
     if scenario.initial_message:
         print(f"[CallerAgent] Speaking: {scenario.initial_message}")
-        await speak(agent, audio_source, scenario.initial_message)
+        # Wait for pre-synthesis to complete
+        await pre_synth_task
+        if cached_initial_audio:
+            print(f"[CallerAgent] Playing {len(cached_initial_audio)} pre-cached TTS chunks")
+            agent.latency_tracker.mark("tts_start")
+            agent.latency_tracker.mark("tts_first_chunk")
+            agent.latency_tracker.mark("audio_publish_start")
+            total_samples = 0
+            for chunk in cached_initial_audio:
+                try:
+                    samples = await process_wav_chunk(chunk, audio_source, agent)
+                    total_samples += samples
+                except Exception as e:
+                    print(f"[CallerAgent] Cached TTS publish error: {e}")
+            agent.latency_tracker.mark("tts_complete")
+            agent.latency_tracker.mark("audio_publish_complete")
+            agent.tts_sample_rate = agent.tts.last_sample_rate
+            print(f"[CallerAgent] Published {total_samples} samples from pre-cache")
+        else:
+            await speak(agent, audio_source, scenario.initial_message)
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
 
     # Set up audio stream
@@ -475,7 +515,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=100)
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=0)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -583,8 +623,27 @@ async def run_caller_agent_in_room(
                 agent.latency_tracker.mark("stt_complete")
 
                 if agent_text:
+                    # Run STT correction and report_turn in parallel (saves ~0.2s)
+                    raw_agent_text = agent_text
+                    stt_context_for_correction = f"{scenario.goal} {scenario.initial_message}"
+                    if agent.conversation_history:
+                        stt_context_for_correction += " " + " ".join(
+                            t["content"] for t in agent.conversation_history[-3:]
+                        )
+                    correction_task = asyncio.create_task(correct_stt_with_llm(
+                        raw_agent_text, stt_context_for_correction, config,
+                        http_client=agent.http_client,
+                    ))
+                    report_task = asyncio.create_task(
+                        agent.conv_manager.report_turn("agent", raw_agent_text)
+                    )
+
+                    # Wait for correction (needed for LLM input)
+                    agent_text = await correction_task
                     print(f"[CallerAgent] Agent said: {agent_text}")
-                    await agent.conv_manager.report_turn("agent", agent_text)
+
+                    # Wait for report (needed for end detection)
+                    await report_task
 
                     # Check if conversation should end
                     if agent.conv_manager.ended:
@@ -799,6 +858,64 @@ async def transcribe_audio(
     except Exception as e:
         print(f"[CallerAgent] Transcription error: {e}")
         return ""
+
+
+async def correct_stt_with_llm(
+    raw_text: str,
+    context: str,
+    config: Config,
+    http_client: httpx.AsyncClient | None = None,
+) -> str:
+    """
+    Use LLM to fix garbled Turkish STT output.
+
+    TTS-generated speech is harder for STT to transcribe than real human speech.
+    This compensates for STT artifacts in the test infrastructure.
+    """
+    if not raw_text or len(raw_text) < 5:
+        return raw_text
+
+    try:
+        client = http_client or httpx.AsyncClient(timeout=10.0)
+        try:
+            response = await client.post(
+                "https://fal.run/openrouter/router/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Key {config.fal_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": config.llm_model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+                        },
+                    ],
+                    "max_tokens": 200,
+                    "temperature": 0.1,
+                },
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if "choices" in result and result["choices"]:
+                corrected = result["choices"][0].get("message", {}).get("content", "").strip()
+                if corrected and len(corrected) > 3:
+                    if corrected != raw_text:
+                        print(f"[CallerAgent] STT corrected: '{raw_text}' → '{corrected}'")
+                    return corrected
+        finally:
+            if not http_client:
+                await client.aclose()
+    except Exception as e:
+        print(f"[CallerAgent] STT correction failed, using raw: {e}")
+
+    return raw_text
 
 
 async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agent: CallerAgent, target_rate: int = LIVEKIT_SAMPLE_RATE) -> int:

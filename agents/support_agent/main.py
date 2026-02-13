@@ -146,7 +146,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 150,
+                "max_tokens": 100,
                 "temperature": 0.7,
             },
         )
@@ -189,7 +189,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 150,
+                "max_tokens": 100,
                 "temperature": 0.7,
                 "stream": True,
             },
@@ -220,6 +220,48 @@ class ResponderAgent:
         """Stream speech synthesis for lower latency."""
         async for chunk in self.tts.stream(text):
             yield chunk
+
+    async def correct_stt(self, raw_text: str, context: str) -> str:
+        """Use LLM to fix garbled Turkish STT output."""
+        if not raw_text or len(raw_text) < 5:
+            return raw_text
+
+        try:
+            response = await self.http_client.post(
+                "https://fal.run/openrouter/router/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Key {self.config['fal_api_key']}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.config.get("llm_model", "openai/gpt-4o-mini"),
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+                        },
+                    ],
+                    "max_tokens": 200,
+                    "temperature": 0.1,
+                },
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if "choices" in result and result["choices"]:
+                corrected = result["choices"][0].get("message", {}).get("content", "").strip()
+                if corrected and len(corrected) > 3:
+                    if corrected != raw_text:
+                        print(f"[ResponderAgent] STT corrected: '{raw_text}' → '{corrected}'")
+                    return corrected
+        except Exception as e:
+            print(f"[ResponderAgent] STT correction failed, using raw: {e}")
+
+        return raw_text
 
     def should_end(self) -> bool:
         """Check if conversation should end."""
@@ -320,8 +362,15 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
         async for token in agent.stream_llm_response(caller_message):
             full_response += token
             sentence_buf += token
-            if re.search(r'[.!?]\s', sentence_buf):
-                match = list(re.finditer(r'[.!?]\s', sentence_buf))
+            # Split on sentence boundaries, or clause boundaries when buffer is long
+            should_split = re.search(r'[.!?]\s', sentence_buf)
+            if not should_split and len(sentence_buf) > 25:
+                should_split = re.search(r'[,;:]\s', sentence_buf)
+            if should_split:
+                if re.search(r'[.!?]\s', sentence_buf):
+                    match = list(re.finditer(r'[.!?]\s', sentence_buf))
+                else:
+                    match = list(re.finditer(r'[,;:]\s', sentence_buf))
                 if match:
                     last = match[-1]
                     sentence = sentence_buf[:last.end()].strip()
@@ -514,7 +563,7 @@ async def run_responder_agent_in_room(
     print("[ResponderAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="responder", post_silence_wait_ms=100)
+    turn_manager = TurnManager(role="responder", post_silence_wait_ms=0)
 
     # Background task: feed audio frames from LiveKit to VAD
     async def feed_vad():
@@ -583,8 +632,27 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                 if caller_text:
+                    # Run STT correction and report_turn in parallel (saves ~0.2s)
+                    raw_caller_text = caller_text
+                    stt_correction_context = scenario_context
+                    if len(agent.conversation_history) > 1:
+                        stt_correction_context += " " + " ".join(
+                            m["content"] for m in agent.conversation_history[-3:]
+                            if m["role"] != "system"
+                        )
+                    correction_task = asyncio.create_task(
+                        agent.correct_stt(raw_caller_text, stt_correction_context)
+                    )
+                    report_task = asyncio.create_task(
+                        report_turn(session_id, config["voila_api_url"], "caller", raw_caller_text, http_client=agent.http_client)
+                    )
+
+                    # Wait for correction (needed for LLM input)
+                    caller_text = await correction_task
                     print(f"[ResponderAgent] Caller said: {caller_text}")
-                    turn_result = await report_turn(session_id, config["voila_api_url"], "caller", caller_text, http_client=agent.http_client)
+
+                    # Wait for report (needed for end detection)
+                    turn_result = await report_task
 
                     # Compute VAD timing (used later in agent telemetry)
                     vad_start_ms = (vad_start_ts - session_start) * 1000
