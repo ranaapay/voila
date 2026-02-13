@@ -226,16 +226,41 @@ class ResponderAgent:
         if not raw_text or len(raw_text) < 5:
             return raw_text
 
+        # Truncate context to max 150 chars to prevent model confusion
+        short_context = context[:150].strip() if context else ""
+
+        # Dynamic max_tokens: proportional to input, capped
+        max_tok = min(max(len(raw_text) * 2, 30), 120)
+
         correction_messages = [
             {
                 "role": "system",
-                "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+                "content": (
+                    "Türkçe STT düzeltici. Girdi olarak kısa bir STT çıktısı alıyorsun. "
+                    "Yanlış kelimeleri düzelt, anlamı koru. "
+                    "SADECE düzeltilmiş kısa metni yaz. Bağlamı veya açıklama YAZMA. "
+                    "Çıktın girdiden uzun OLMAMALI."
+                ),
             },
             {
                 "role": "user",
-                "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+                "content": f"Konu: {short_context}\n\nSTT: {raw_text}",
             },
         ]
+
+        def _validate_correction(corrected: str) -> str | None:
+            """Return corrected text only if it's reasonable length."""
+            if not corrected or len(corrected) < 3:
+                return None
+            # Reject if output is more than 2.5x the input length — model likely dumped context
+            if len(corrected) > len(raw_text) * 2.5 + 20:
+                print(f"[ResponderAgent] STT correction too long ({len(corrected)} vs {len(raw_text)}), discarding")
+                return None
+            # Strip common prefixes the model might add
+            for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:"]:
+                if corrected.startswith(prefix):
+                    corrected = corrected[len(prefix):].strip()
+            return corrected
 
         # Try Groq first
         try:
@@ -248,7 +273,7 @@ class ResponderAgent:
                 json={
                     "model": self.config.get("stt_correction_model", "llama-3.1-8b-instant"),
                     "messages": correction_messages,
-                    "max_tokens": 200,
+                    "max_tokens": max_tok,
                     "temperature": 0.1,
                 },
                 timeout=10.0,
@@ -257,10 +282,11 @@ class ResponderAgent:
             result = response.json()
             if "choices" in result and result["choices"]:
                 corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                if corrected and len(corrected) > 3:
-                    if corrected != raw_text:
-                        print(f"[ResponderAgent] STT corrected: '{raw_text}' → '{corrected}'")
-                    return corrected
+                validated = _validate_correction(corrected)
+                if validated:
+                    if validated != raw_text:
+                        print(f"[ResponderAgent] STT corrected: '{raw_text}' → '{validated}'")
+                    return validated
         except Exception as e:
             print(f"[ResponderAgent] Groq STT correction failed, trying OpenAI fallback")
             # Fallback to OpenAI
@@ -274,7 +300,7 @@ class ResponderAgent:
                     json={
                         "model": "gpt-4o-mini",
                         "messages": correction_messages,
-                        "max_tokens": 200,
+                        "max_tokens": max_tok,
                         "temperature": 0.1,
                     },
                     timeout=10.0,
@@ -283,10 +309,11 @@ class ResponderAgent:
                 result = response.json()
                 if "choices" in result and result["choices"]:
                     corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                    if corrected and len(corrected) > 3:
-                        if corrected != raw_text:
-                            print(f"[ResponderAgent] STT corrected (OpenAI): '{raw_text}' → '{corrected}'")
-                        return corrected
+                    validated = _validate_correction(corrected)
+                    if validated:
+                        if validated != raw_text:
+                            print(f"[ResponderAgent] STT corrected (OpenAI): '{raw_text}' → '{validated}'")
+                        return validated
             except Exception as e2:
                 print(f"[ResponderAgent] OpenAI STT correction also failed, using raw: {e2}")
 
@@ -681,12 +708,14 @@ async def run_responder_agent_in_room(
                 if caller_text:
                     # Run STT correction and report_turn in parallel (saves ~0.2s)
                     raw_caller_text = caller_text
-                    stt_correction_context = scenario_context
+                    # Only use last turn for STT correction context (keep it short)
+                    stt_correction_context = scenario_context[:80]
                     if len(agent.conversation_history) > 1:
-                        stt_correction_context += " " + " ".join(
-                            m["content"] for m in agent.conversation_history[-3:]
-                            if m["role"] != "system"
+                        last_msg = next(
+                            (m["content"] for m in reversed(agent.conversation_history) if m["role"] != "system"),
+                            ""
                         )
+                        stt_correction_context += " " + last_msg[:80]
                     correction_task = asyncio.create_task(
                         agent.correct_stt(raw_caller_text, stt_correction_context)
                     )

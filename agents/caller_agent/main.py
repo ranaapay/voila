@@ -633,11 +633,11 @@ async def run_caller_agent_in_room(
                 if agent_text:
                     # Run STT correction and report_turn in parallel (saves ~0.2s)
                     raw_agent_text = agent_text
-                    stt_context_for_correction = f"{scenario.goal} {scenario.initial_message}"
+                    # Only use last turn for STT correction context (keep it short)
+                    stt_context_for_correction = scenario.goal[:80]
                     if agent.conversation_history:
-                        stt_context_for_correction += " " + " ".join(
-                            t["content"] for t in agent.conversation_history[-3:]
-                        )
+                        last_turn = agent.conversation_history[-1]["content"]
+                        stt_context_for_correction += " " + last_turn[:80]
                     correction_task = asyncio.create_task(correct_stt_with_llm(
                         raw_agent_text, stt_context_for_correction, config,
                         http_client=agent.http_client,
@@ -886,16 +886,41 @@ async def correct_stt_with_llm(
     if not raw_text or len(raw_text) < 5:
         return raw_text
 
+    # Truncate context to max 150 chars to prevent model confusion
+    short_context = context[:150].strip() if context else ""
+
+    # Dynamic max_tokens: proportional to input, capped
+    max_tok = min(max(len(raw_text) * 2, 30), 120)
+
     messages = [
         {
             "role": "system",
-            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+            "content": (
+                "Türkçe STT düzeltici. Girdi olarak kısa bir STT çıktısı alıyorsun. "
+                "Yanlış kelimeleri düzelt, anlamı koru. "
+                "SADECE düzeltilmiş kısa metni yaz. Bağlamı veya açıklama YAZMA. "
+                "Çıktın girdiden uzun OLMAMALI."
+            ),
         },
         {
             "role": "user",
-            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+            "content": f"Konu: {short_context}\n\nSTT: {raw_text}",
         },
     ]
+
+    def _validate_correction(corrected: str) -> str | None:
+        """Return corrected text only if it's reasonable length."""
+        if not corrected or len(corrected) < 3:
+            return None
+        # Reject if output is more than 2.5x the input length — model likely dumped context
+        if len(corrected) > len(raw_text) * 2.5 + 20:
+            print(f"[CallerAgent] STT correction too long ({len(corrected)} vs {len(raw_text)}), discarding")
+            return None
+        # Strip common prefixes the model might add
+        for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:"]:
+            if corrected.startswith(prefix):
+                corrected = corrected[len(prefix):].strip()
+        return corrected
 
     client = http_client or httpx.AsyncClient(timeout=10.0)
     try:
@@ -910,7 +935,7 @@ async def correct_stt_with_llm(
                 json={
                     "model": config.stt_correction_model,
                     "messages": messages,
-                    "max_tokens": 200,
+                    "max_tokens": max_tok,
                     "temperature": 0.1,
                 },
                 timeout=10.0,
@@ -919,10 +944,11 @@ async def correct_stt_with_llm(
             result = response.json()
             if "choices" in result and result["choices"]:
                 corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                if corrected and len(corrected) > 3:
-                    if corrected != raw_text:
-                        print(f"[CallerAgent] STT corrected: '{raw_text}' → '{corrected}'")
-                    return corrected
+                validated = _validate_correction(corrected)
+                if validated:
+                    if validated != raw_text:
+                        print(f"[CallerAgent] STT corrected: '{raw_text}' → '{validated}'")
+                    return validated
         except Exception as groq_err:
             # Groq failed, try OpenAI fallback
             print(f"[CallerAgent] Groq STT correction failed, trying OpenAI fallback")
@@ -936,7 +962,7 @@ async def correct_stt_with_llm(
                     json={
                         "model": "gpt-4o-mini",
                         "messages": messages,
-                        "max_tokens": 200,
+                        "max_tokens": max_tok,
                         "temperature": 0.1,
                     },
                     timeout=10.0,
@@ -945,10 +971,11 @@ async def correct_stt_with_llm(
                 result = response.json()
                 if "choices" in result and result["choices"]:
                     corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                    if corrected and len(corrected) > 3:
-                        if corrected != raw_text:
-                            print(f"[CallerAgent] STT corrected (OpenAI): '{raw_text}' → '{corrected}'")
-                        return corrected
+                    validated = _validate_correction(corrected)
+                    if validated:
+                        if validated != raw_text:
+                            print(f"[CallerAgent] STT corrected (OpenAI): '{raw_text}' → '{validated}'")
+                        return validated
             except Exception as openai_err:
                 print(f"[CallerAgent] STT correction failed (both Groq and OpenAI), using raw: {openai_err}")
     finally:
