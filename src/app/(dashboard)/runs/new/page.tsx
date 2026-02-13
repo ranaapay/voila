@@ -22,8 +22,8 @@ export default async function NewRunPage() {
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-3xl font-bold tracking-tight">Create Voice Test</h1>
-      <p className="mt-2 mb-6 text-muted-foreground">
+      <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Create Voice Test</h1>
+      <p className="mt-2 mb-6 text-[#666]">
         Test your LiveKit voice agent with different scenarios and personas.
       </p>
 

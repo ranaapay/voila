@@ -2,18 +2,17 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { db } from "@/db";
-import { agents, scenarios, testRuns, evaluations } from "@/db/schema";
+import { agents, scenarios, testRuns } from "@/db/schema";
 import { count, avg, sum, eq, desc } from "drizzle-orm";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Bot, FileText, Play, BarChart3, Plus } from "lucide-react";
+import { getRunLedStatus } from "@/lib/utils";
+import { GlassCard } from "@/components/hardware/glass-card";
+import { LcdPanel } from "@/components/hardware/lcd-panel";
+import { LcdStrip } from "@/components/hardware/lcd-strip";
+import { LedIndicator } from "@/components/hardware/led-indicator";
+import { RackModule, RackModuleHeader, RackModuleBody, RackModuleFooter, InfoRow } from "@/components/hardware/rack-module";
+import { HardwareButton } from "@/components/hardware/hardware-button";
+import { SectionHeading } from "@/components/hardware/section-heading";
 
 async function getDashboardStats() {
   const [agentCount] = await db
@@ -73,132 +72,111 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-        <p className="mt-2 text-muted-foreground">
+        <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Dashboard</h1>
+        <p className="mt-2 text-[#666]">
           Overview of your voice AI evaluation runs.
         </p>
       </div>
 
       {/* Stats Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Agents</CardTitle>
-            <Bot className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.agentCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Scenarios</CardTitle>
-            <FileText className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.scenarioCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Test Runs</CardTitle>
-            <Play className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.runCount}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg Score</CardTitle>
-            <BarChart3 className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {stats.avgScore ? `${stats.avgScore.toFixed(1)} / 10` : "N/A"}
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Agents</span>
+            <Bot className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">{stats.agentCount}</div>
+        </GlassCard>
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Scenarios</span>
+            <FileText className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">{stats.scenarioCount}</div>
+        </GlassCard>
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Test Runs</span>
+            <Play className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">{stats.runCount}</div>
+        </GlassCard>
+        <GlassCard className="!p-0 !min-h-0 overflow-hidden">
+          <LcdPanel className="!rounded-2xl h-full flex flex-col justify-between p-6">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-[13px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/80">Avg Score</span>
+              <BarChart3 className="h-[18px] w-[18px] text-lcd-ink/60" />
             </div>
-          </CardContent>
-        </Card>
+            <div className="text-[48px] font-light tracking-[-2px] text-lcd-ink tabular-nums">
+              {stats.avgScore ? stats.avgScore.toFixed(1) : "N/A"}
+            </div>
+            {stats.avgScore && (
+              <div className="mt-1">
+                <span className="lcd-badge">/ 10</span>
+              </div>
+            )}
+          </LcdPanel>
+        </GlassCard>
       </div>
 
       {/* Quick Actions */}
       <div className="flex flex-wrap gap-3">
-        <Button asChild>
-          <Link href="/agents/new">
-            <Plus className="mr-2 h-4 w-4" />
-            New Agent
-          </Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/scenarios/new">
-            <Plus className="mr-2 h-4 w-4" />
-            New Scenario
-          </Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link href="/runs/new">
-            <Plus className="mr-2 h-4 w-4" />
-            New Test Run
-          </Link>
-        </Button>
+        <HardwareButton href="/agents/new">
+          <Plus className="h-4 w-4" />
+          New Agent
+        </HardwareButton>
+        <HardwareButton href="/scenarios/new">
+          <Plus className="h-4 w-4" />
+          New Scenario
+        </HardwareButton>
+        <HardwareButton href="/runs/new">
+          <Plus className="h-4 w-4" />
+          New Test Run
+        </HardwareButton>
       </div>
 
       {/* Recent Runs */}
       <div>
-        <h2 className="text-xl font-semibold mb-4">Recent Test Runs</h2>
+        <SectionHeading>Recent Test Runs</SectionHeading>
         {stats.recentRuns.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center">
-              <p className="text-muted-foreground">
-                No test runs yet. Create an agent and scenarios, then start your
-                first test run.
-              </p>
-            </CardContent>
-          </Card>
+          <div className="glass-bezel text-center py-8">
+            <p className="text-[#666]">
+              No test runs yet. Create an agent and scenarios, then start your first test run.
+            </p>
+          </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {stats.recentRuns.map((run) => (
               <Link key={run.id} href={`/runs/${run.id}`}>
-                <Card className="hover:border-primary/50 transition-colors cursor-pointer">
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">{run.name}</CardTitle>
-                      <Badge
-                        variant={
-                          run.status === "completed"
-                            ? "default"
-                            : run.status === "failed"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                      >
-                        {run.status}
-                      </Badge>
-                    </div>
+                <RackModule className="cursor-pointer">
+                  <RackModuleHeader>
+                    <span className="text-[15px] font-semibold text-[#E0E0E0] tracking-[0.2px]">
+                      {run.name}
+                    </span>
+                    <LedIndicator status={getRunLedStatus(run.status)} label={run.status} />
+                  </RackModuleHeader>
+                  <RackModuleBody>
                     {run.agentName && (
-                      <CardDescription>
-                        Agent: {run.agentName}
-                      </CardDescription>
+                      <InfoRow label="Agent" value={run.agentName} />
                     )}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex items-center gap-2">
-                      {run.aggregateScore !== null && (
-                        <Badge
-                          variant={
-                            run.aggregateScore >= 6 ? "default" : "destructive"
-                          }
-                        >
-                          Score: {run.aggregateScore.toFixed(1)}
-                        </Badge>
-                      )}
-                      <Badge variant="outline">
-                        {run.completedConversations}/{run.totalConversations}{" "}
-                        convos
-                      </Badge>
-                    </div>
-                  </CardContent>
-                </Card>
+                    {run.aggregateScore !== null && (
+                      <InfoRow
+                        label="Score"
+                        value={
+                          <span className={run.aggregateScore >= 6 ? "text-green-500" : "text-hw-red"}>
+                            {run.aggregateScore.toFixed(1)}
+                          </span>
+                        }
+                      />
+                    )}
+                  </RackModuleBody>
+                  <RackModuleFooter>
+                    <LcdStrip
+                      label="CONVOS"
+                      value={`${String(run.completedConversations).padStart(2, "0")}/${String(run.totalConversations).padStart(2, "0")}`}
+                    />
+                  </RackModuleFooter>
+                </RackModule>
               </Link>
             ))}
           </div>

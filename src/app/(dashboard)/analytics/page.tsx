@@ -1,10 +1,3 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { CheckCircle2, XCircle, TrendingUp, BarChart3 } from "lucide-react";
 import {
   getScoreTrend,
@@ -22,6 +15,9 @@ import {
   AgentComparisonChart,
 } from "@/components/analytics/charts";
 import { DateRangeSelector } from "@/components/analytics/date-range-selector";
+import { GlassCard } from "@/components/hardware/glass-card";
+import { LcdPanel } from "@/components/hardware/lcd-panel";
+import { SectionHeading } from "@/components/hardware/section-heading";
 
 export default async function AnalyticsPage({
   searchParams,
@@ -30,7 +26,6 @@ export default async function AnalyticsPage({
 }) {
   const params = await searchParams;
 
-  // Default to last 30 days if no date range specified
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
@@ -53,10 +48,9 @@ export default async function AnalyticsPage({
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Analytics</h1>
-          <p className="mt-2 text-muted-foreground">
-            Trends, distributions, and performance insights across all evaluation
-            runs.
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Analytics</h1>
+          <p className="mt-2 text-[#666]">
+            Trends, distributions, and performance insights across all evaluation runs.
           </p>
         </div>
         <DateRangeSelector />
@@ -64,130 +58,89 @@ export default async function AnalyticsPage({
 
       {/* Summary Stats */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              Completed Runs
-            </CardTitle>
-            <TrendingUp className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{summary.completedRuns}</div>
-            <p className="text-xs text-muted-foreground">
-              {summary.completedConversations} conversations evaluated
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              Average Score
-            </CardTitle>
-            <BarChart3 className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {summary.averageScore !== null
-                ? `${summary.averageScore.toFixed(1)} / 10`
-                : "N/A"}
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Completed Runs</span>
+            <TrendingUp className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">{summary.completedRuns}</div>
+          <p className="text-[11px] text-[#666] mt-1">
+            {summary.completedConversations} conversations evaluated
+          </p>
+        </GlassCard>
+        <GlassCard className="!p-0 !min-h-0 overflow-hidden">
+          <LcdPanel className="!rounded-2xl h-full flex flex-col justify-between p-6">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-[13px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/80">Average Score</span>
+              <BarChart3 className="h-[18px] w-[18px] text-lcd-ink/60" />
             </div>
-            <p className="text-xs text-muted-foreground">
+            <div className="text-[48px] font-light tracking-[-2px] text-lcd-ink tabular-nums">
+              {summary.averageScore !== null ? summary.averageScore.toFixed(1) : "N/A"}
+            </div>
+            <p className="text-[11px] text-lcd-ink/60 mt-1">
               Across {summary.totalEvaluations} evaluations
             </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pass Rate</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{summary.passRate}%</div>
-            <p className="text-xs text-muted-foreground">
-              Of all completed evaluations
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
-              Pass Threshold
-            </CardTitle>
-            <XCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">6.0 / 10</div>
-            <p className="text-xs text-muted-foreground">
-              No metric scored 0 &amp; avg &ge; 6
-            </p>
-          </CardContent>
-        </Card>
+          </LcdPanel>
+        </GlassCard>
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Pass Rate</span>
+            <CheckCircle2 className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">{summary.passRate}<span className="text-2xl text-[#666]">%</span></div>
+          <p className="text-[11px] text-[#666] mt-1">
+            Of all completed evaluations
+          </p>
+        </GlassCard>
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <span className="hw-card-title">Pass Threshold</span>
+            <XCircle className="h-[18px] w-[18px] text-[#555]" />
+          </div>
+          <div className="hw-stat-value">6.0<span className="text-2xl text-[#666]"> / 10</span></div>
+          <p className="text-[11px] text-[#666] mt-1">
+            No metric scored 0 &amp; avg &ge; 6
+          </p>
+        </GlassCard>
       </div>
 
-      {/* Charts Row 1: Score Trend + Distribution */}
+      {/* Charts Row 1 */}
+      <SectionHeading>Score Analysis</SectionHeading>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Score Trend</CardTitle>
-            <CardDescription>
-              Aggregate scores over time (most recent 50 runs)
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ScoreTrendChart data={scoreTrend} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Score Distribution</CardTitle>
-            <CardDescription>
-              How evaluation scores are distributed
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ScoreDistributionChart data={distribution} />
-          </CardContent>
-        </Card>
+        <div className="glass-bezel">
+          <h4 className="text-[13px] font-semibold text-[#A0A0A0] uppercase tracking-[0.5px] mb-1">Score Trend</h4>
+          <p className="text-[11px] text-[#555] mb-4">Aggregate scores over time (most recent 50 runs)</p>
+          <ScoreTrendChart data={scoreTrend} />
+        </div>
+        <div className="glass-bezel">
+          <h4 className="text-[13px] font-semibold text-[#A0A0A0] uppercase tracking-[0.5px] mb-1">Score Distribution</h4>
+          <p className="text-[11px] text-[#555] mb-4">How evaluation scores are distributed</p>
+          <ScoreDistributionChart data={distribution} />
+        </div>
       </div>
 
-      {/* Charts Row 2: Pass Rate + Metric Averages */}
+      {/* Charts Row 2 */}
+      <SectionHeading>Performance Metrics</SectionHeading>
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Pass Rate Over Time</CardTitle>
-            <CardDescription>
-              Percentage of passing evaluations per run
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PassRateChart data={passRate} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Metric Averages</CardTitle>
-            <CardDescription>
-              Average normalized score per evaluation metric
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <MetricAveragesChart data={metricAvgs} />
-          </CardContent>
-        </Card>
+        <div className="glass-bezel">
+          <h4 className="text-[13px] font-semibold text-[#A0A0A0] uppercase tracking-[0.5px] mb-1">Pass Rate Over Time</h4>
+          <p className="text-[11px] text-[#555] mb-4">Percentage of passing evaluations per run</p>
+          <PassRateChart data={passRate} />
+        </div>
+        <div className="glass-bezel">
+          <h4 className="text-[13px] font-semibold text-[#A0A0A0] uppercase tracking-[0.5px] mb-1">Metric Averages</h4>
+          <p className="text-[11px] text-[#555] mb-4">Average normalized score per evaluation metric</p>
+          <MetricAveragesChart data={metricAvgs} />
+        </div>
       </div>
 
-      {/* Charts Row 3: Agent Comparison */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Agent Comparison</CardTitle>
-          <CardDescription>
-            Average score by agent across all completed runs
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <AgentComparisonChart data={agentComp} />
-        </CardContent>
-      </Card>
+      {/* Charts Row 3 */}
+      <SectionHeading>Agent Comparison</SectionHeading>
+      <div className="glass-bezel">
+        <h4 className="text-[13px] font-semibold text-[#A0A0A0] uppercase tracking-[0.5px] mb-1">Agent Comparison</h4>
+        <p className="text-[11px] text-[#555] mb-4">Average score by agent across all completed runs</p>
+        <AgentComparisonChart data={agentComp} />
+      </div>
     </div>
   );
 }

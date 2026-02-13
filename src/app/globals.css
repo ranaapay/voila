@@ -44,75 +44,55 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  /* Hardware palette custom colors */
+  --color-lcd-teal: #6da39e;
+  --color-lcd-teal-dark: #588783;
+  --color-lcd-ink: #1a2222;
+  --color-lcd-dark: #1b2626;
+  --color-lcd-text: #6da39e;
+  --color-led-active: #22C55E;
+  --color-led-inactive: #333333;
+  --color-surface-1: #1d1d20;
+  --color-surface-2: #252528;
+  --color-hw-red: #EF4444;
 }
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  /* Dark-only hardware palette */
+  --background: #121214;
+  --foreground: #E0E0E0;
+  --card: #252528;
+  --card-foreground: #E0E0E0;
+  --popover: #1d1d20;
+  --popover-foreground: #E0E0E0;
+  --primary: #D4D4D8;
+  --primary-foreground: #121214;
+  --secondary: #1d1d20;
+  --secondary-foreground: #E0E0E0;
+  --muted: #1d1d20;
+  --muted-foreground: #666666;
+  --accent: #252528;
+  --accent-foreground: #E0E0E0;
+  --destructive: #EF4444;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.08);
+  --ring: #D4D4D8;
+  --chart-1: #D4D4D8;
+  --chart-2: #22C55E;
+  --chart-3: #22C55E;
+  --chart-4: #A0A0A0;
+  --chart-5: #EF4444;
+  --sidebar: #1d1d20;
+  --sidebar-foreground: #A0A0A0;
+  --sidebar-primary: #D4D4D8;
+  --sidebar-primary-foreground: #E0E0E0;
+  --sidebar-accent: rgba(255, 255, 255, 0.06);
+  --sidebar-accent-foreground: #E0E0E0;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #D4D4D8;
+  /* Grain texture SVG */
+  --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
 }
 
 @layer base {
@@ -121,5 +101,305 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+/* ─── Hardware Utility Classes ─────────────────────────────── */
+
+@layer utilities {
+  /* Glass Card - elevated card with inset glow */
+  .glass-card {
+    background: #252528;
+    border-radius: 16px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 4px 20px rgba(0, 0, 0, 0.25);
+    padding: 24px;
+    min-height: 120px;
+    transition: transform 0.2s, background-color 0.2s;
+  }
+  .glass-card:hover {
+    transform: translateY(-2px);
+    background: #2a2a2e;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  /* Glass Bezel - deep inset dark container */
+  .glass-bezel {
+    background: #09090b;
+    border-radius: 16px;
+    box-shadow:
+      inset 0 4px 20px rgba(0, 0, 0, 1),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+      0 1px 0 rgba(255, 255, 255, 0.05);
+    padding: 24px;
+  }
+
+  /* LCD Panel - teal gradient */
+  .lcd-panel {
+    background: radial-gradient(circle at center, #6da39e 0%, #588783 100%);
+    border-radius: 8px;
+    padding: 14px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    color: #1a2222;
+    position: relative;
+    overflow: hidden;
+  }
+  .lcd-panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent 0px,
+      transparent 2px,
+      rgba(0, 0, 0, 0.1) 3px
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* LCD Strip - dark data readout */
+  .lcd-strip {
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: 'SF Mono', Consolas, monospace;
+    color: #D4D4D8;
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.03);
+  }
+  .lcd-strip-label {
+    color: #555;
+    font-size: 10px;
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+
+  /* LED Status Indicator */
+  .led {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #333;
+    transition: all 0.3s;
+    flex-shrink: 0;
+  }
+  .led-active {
+    background: #22C55E;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+  }
+  .led-teal {
+    background: #22C55E;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+  }
+  .led-red {
+    background: #EF4444;
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+  }
+  .led-pulse {
+    animation: led-pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes led-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* Grain Background */
+  .grain-bg {
+    background-image: var(--grain);
+  }
+
+  /* Section Title - teal left border + fade line */
+  .hw-section-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #666666;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    padding-left: 10px;
+    border-left: 3px solid #D4D4D8;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  }
+  .hw-section-title::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.08), transparent);
+  }
+
+  /* Rack Module - list item card */
+  .rack-module {
+    background: #18181a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    transition: transform 0.2s, border-color 0.2s;
+  }
+  .rack-module:hover {
+    border-color: rgba(255, 255, 255, 0.15);
+    transform: translateY(-2px);
+  }
+
+  /* Physical Button — wrapper creates recessed well */
+  .hw-btn-wrap {
+    position: relative;
+    display: inline-flex;
+    border-radius: 10px;
+    padding: 3px;
+    background: #0e0e10;
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.8),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+      0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+
+  /* Physical Button */
+  .hw-btn {
+    position: relative;
+    background: linear-gradient(180deg, #363639 0%, #2a2a2d 40%, #222224 100%);
+    color: #D4D4D8;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow:
+      /* Elevation */
+      0 3px 6px rgba(0, 0, 0, 0.5),
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      /* Top-edge light catch */
+      inset 0 1px 0 rgba(255, 255, 255, 0.15),
+      /* Bottom-edge dark line */
+      inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+    cursor: pointer;
+    transition: all 0.1s ease-out;
+    text-decoration: none;
+  }
+  .hw-btn:hover {
+    background: linear-gradient(180deg, #3e3e41 0%, #303033 40%, #282829 100%);
+    color: #ffffff;
+    box-shadow:
+      0 4px 8px rgba(0, 0, 0, 0.5),
+      0 1px 3px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+  }
+  .hw-btn:active {
+    transform: translateY(1px);
+    background: #222224;
+    box-shadow:
+      /* No elevation — pressed flat */
+      0 0 0 rgba(0, 0, 0, 0),
+      /* Inset shadow — pushed into surface */
+      inset 0 2px 4px rgba(0, 0, 0, 0.6),
+      inset 0 1px 1px rgba(0, 0, 0, 0.4);
+    color: #A0A0A0;
+    text-shadow: none;
+  }
+
+  /* ── Tactile shadcn Buttons (subtle lift + press) ── */
+  [data-slot="button"]:not([data-variant="ghost"]):not([data-variant="link"]) {
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.25),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.15);
+  }
+  [data-slot="button"]:not([data-variant="ghost"]):not([data-variant="link"]):active {
+    transform: translateY(1px);
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  /* ── Tactile shadcn Badges (recessed + variant glow) ── */
+  [data-slot="badge"] {
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.2),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  }
+  [data-slot="badge"][data-variant="destructive"] {
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.2),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+      0 0 6px rgba(239, 68, 68, 0.15);
+  }
+  [data-slot="badge"][data-variant="default"] {
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.2),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+      0 0 6px rgba(212, 212, 216, 0.1);
+  }
+
+  /* LCD Badge */
+  .lcd-badge {
+    background: #1d1d20;
+    color: #D4D4D8;
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+
+  /* Main Content Area */
+  .hw-main-content {
+    background: radial-gradient(circle at 50% 0%, #1a1a1d, #121214);
+    position: relative;
+  }
+
+  /* Large stat value */
+  .hw-stat-value {
+    font-size: 48px;
+    font-weight: 300;
+    letter-spacing: -2px;
+    color: #E0E0E0;
+    text-shadow: 0 0 15px rgba(255, 255, 255, 0.1);
+    font-variant-numeric: tabular-nums;
+  }
+  .hw-stat-value-highlight {
+    color: #D4D4D8;
+    text-shadow: 0 0 10px rgba(212, 212, 216, 0.3);
+  }
+
+  /* Card title (hardware style) */
+  .hw-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #A0A0A0;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  /* Superellipse (squircle) corners — smooth continuous curvature */
+  .glass-card,
+  .glass-bezel,
+  .lcd-panel,
+  .rack-module,
+  .hw-btn-wrap,
+  .hw-btn,
+  [data-slot="card"],
+  [data-slot="dialog-content"],
+  [data-slot="alert"],
+  [data-slot="tabs-list"] {
+    corner-shape: superellipse(2);
   }
 }

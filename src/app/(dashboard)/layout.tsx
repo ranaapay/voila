@@ -13,7 +13,7 @@ export default function DashboardLayout({
       <AppSidebar />
       <SidebarInset>
         <Header />
-        <main className="flex-1 p-6">{children}</main>
+        <main className="hw-main-content flex-1 p-6 grain-bg">{children}</main>
       </SidebarInset>
       {process.env.NEXT_PUBLIC_SHOW_TEST_FAB === "true" && <TestFAB />}
     </SidebarProvider>
