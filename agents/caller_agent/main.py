@@ -250,7 +250,8 @@ class CallerAgent:
 
         # Build messages array for OpenAI-compatible endpoint
         messages = [
-            {"role": "system", "content": self.system_prompt}
+            {"role": "system", "content": self.system_prompt +
+             "\n\nNot: Gelen mesajlar ses tanıma (STT) çıktısıdır, küçük yazım/telaffuz hataları olabilir. Niyeti anla ve doğru yanıtla."}
         ]
         # Keep only last 6 messages to reduce context size and improve TTFT
         recent_history = self.conversation_history[-6:] if len(self.conversation_history) > 6 else self.conversation_history
@@ -420,16 +421,7 @@ async def run_caller_agent_in_room(
     # Create the caller agent
     agent = CallerAgent(session_id, scenario, config)
 
-    # Pre-warm TTS endpoint (Freya cold start takes 6s)
-    async def warmup_tts():
-        try:
-            async for _ in agent.tts.stream("Merhaba"):
-                pass
-            print("[CallerAgent] TTS warmed up")
-        except Exception as e:
-            print(f"[CallerAgent] TTS warmup failed: {e}")
-
-    warmup_task = asyncio.create_task(warmup_tts())
+    # TTS is pre-warmed at worker start + keepalive thread (Fix 1)
 
     # Pre-synthesize initial message in background (starts TTS while we set up room)
     cached_initial_audio = []
@@ -693,11 +685,24 @@ async def run_caller_agent_in_room(
 
                 # Wait for responder to finish speaking (prevents overlap)
                 if not other_speaking.is_set():
-                    print("[CallerAgent] Waiting for responder to finish speaking...")
+                    print("[CallerAgent] Responder still speaking, waiting for TURN_DONE...")
                     try:
-                        await asyncio.wait_for(other_speaking.wait(), timeout=5.0)
+                        await asyncio.wait_for(other_speaking.wait(), timeout=15.0)
                     except asyncio.TimeoutError:
-                        print("[CallerAgent] Timeout waiting for responder, processing anyway")
+                        print("[CallerAgent] Timeout waiting for responder, skipping VAD event")
+                        continue  # Skip instead of processing — prevents ghost turns
+                    # Grace period after TURN_DONE — let any queued TTS audio flush
+                    await asyncio.sleep(0.2)
+                    # Re-check: if responder started speaking again during grace period, skip
+                    if not other_speaking.is_set():
+                        print("[CallerAgent] Responder started speaking again during grace period, skipping")
+                        continue
+
+                # Skip stale VAD events (detected >3s ago, likely from mid-turn pause)
+                vad_age_ms = (time.time() - vad_end_ts) * 1000
+                if vad_age_ms > 3000:
+                    print(f"[CallerAgent] Skipping stale VAD event ({vad_age_ms:.0f}ms old)")
+                    continue
 
                 # Wait for post-silence period before responding
                 if not await turn_manager.wait_for_turn():
@@ -732,12 +737,7 @@ async def run_caller_agent_in_room(
 
 
                 if agent_text:
-                    # Run STT correction (few-shot Groq 70B)
-                    corrected = await correct_stt_with_llm(
-                        agent_text, stt_context, config, http_client=agent.http_client,
-                    )
-                    agent_text = corrected
-                    print(f"[CallerAgent] Agent said: {agent_text}")
+                    print(f"[CallerAgent] Agent said (raw STT): {agent_text}")
 
                     # Generate and speak response (streaming LLM + sentence-level TTS)
                     listening_enabled.clear()  # Mute VAD while speaking
@@ -758,7 +758,7 @@ async def run_caller_agent_in_room(
                         await room.local_participant.publish_data(b"CALLER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(1.0)  # Cooldown before re-listening
+                    await asyncio.sleep(0.5)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "caller" turn (not garbled STT)
@@ -1205,6 +1205,16 @@ async def entrypoint(ctx: JobContext):
     """
     print(f"[CallerAgent] Worker entrypoint called for room: {ctx.room.name}")
 
+    # Quick TTS warmup check (fast if already warm from keepalive, ~6s if cold)
+    try:
+        config = Config.from_env()
+        tts = FalAITTS(config.fal_api_key)
+        async for _ in tts.stream("Merhaba"):
+            break
+        print("[CallerAgent] TTS warm check OK")
+    except Exception as e:
+        print(f"[CallerAgent] TTS warm check failed: {e}")
+
     # Connect to the room (required before accessing local_participant)
     await ctx.connect(auto_subscribe=AutoSubscribe.SUBSCRIBE_ALL)
     print(f"[CallerAgent] Connected to room: {ctx.room.name}")
@@ -1232,6 +1242,80 @@ async def entrypoint(ctx: JobContext):
     )
 
 
+async def _prewarm_endpoints():
+    """Warm up fal.ai STT + TTS endpoints before worker starts accepting jobs."""
+    config = Config.from_env()
+
+    # Warm TTS
+    try:
+        tts = FalAITTS(config.fal_api_key)
+        async for _ in tts.stream("Merhaba"):
+            break  # Just need first chunk to spin up GPU
+        print("[Prewarm] TTS endpoint warm")
+    except Exception as e:
+        print(f"[Prewarm] TTS warmup failed: {e}")
+
+    # Warm STT
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            wav_buf = io.BytesIO()
+            with wave.open(wav_buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(b"\x00" * 3200)  # 100ms silence
+            await client.post(
+                "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
+                headers={"Authorization": f"Key {config.fal_api_key}"},
+                files={"file": ("warmup.wav", wav_buf.getvalue(), "audio/wav")},
+                data={"model": "whisper-trt", "language": "tr", "response_format": "json"},
+                timeout=30.0,
+            )
+            print("[Prewarm] STT endpoint warm")
+    except Exception as e:
+        print(f"[Prewarm] STT warmup failed: {e}")
+
+
+def _start_keepalive_thread():
+    """Background daemon thread that pings fal.ai endpoints every 3 min to prevent cold starts."""
+    import threading
+
+    def _keepalive_loop():
+        async def _ping():
+            config = Config.from_env()
+            while True:
+                await asyncio.sleep(180)  # Every 3 minutes
+                try:
+                    tts = FalAITTS(config.fal_api_key)
+                    async for _ in tts.stream("test"):
+                        break
+                    print("[Keepalive] TTS ping OK")
+                except Exception:
+                    pass
+                try:
+                    async with httpx.AsyncClient(timeout=15.0) as client:
+                        wav_buf = io.BytesIO()
+                        with wave.open(wav_buf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(16000)
+                            wf.writeframes(b"\x00" * 3200)
+                        await client.post(
+                            "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
+                            headers={"Authorization": f"Key {config.fal_api_key}"},
+                            files={"file": ("ping.wav", wav_buf.getvalue(), "audio/wav")},
+                            data={"model": "whisper-trt", "language": "tr", "response_format": "json"},
+                        )
+                        print("[Keepalive] STT ping OK")
+                except Exception:
+                    pass
+        asyncio.run(_ping())
+
+    t = threading.Thread(target=_keepalive_loop, daemon=True)
+    t.start()
+    print("[Keepalive] Background keepalive thread started")
+
+
 def main():
     """Main entry point — dual mode: local (with --session-id) or worker (with start/dev)."""
     load_dotenv(".env.local")
@@ -1241,6 +1325,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("start", "dev", "download-files"):
         # Worker mode: let livekit-agents CLI handle everything
         print("[CallerAgent] Running in WORKER mode")
+        # Pre-warm fal.ai endpoints (STT + TTS) before accepting jobs
+        asyncio.run(_prewarm_endpoints())
+        _start_keepalive_thread()
         cli.run_app(
             WorkerOptions(
                 entrypoint_fnc=entrypoint,
