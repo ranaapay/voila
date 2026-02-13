@@ -184,9 +184,19 @@ export async function processCompletedSession(
       console.log(`[Processor] Transcribing egress recording with Deepgram`);
       const deepgramResult = await transcribeAudio(tempFilePath);
 
+      console.log(
+        `[Processor] Deepgram result - ` +
+        `words: ${deepgramResult.words.length}, ` +
+        `utterances: ${deepgramResult.utterances.length}, ` +
+        `duration: ${deepgramResult.durationSeconds.toFixed(1)}s`
+      );
+
       console.log(`[Processor] Extracting audio features`);
       const speakerStats = analyzeSpeakers(deepgramResult);
-      const speakerMapping = suggestSpeakerMapping(speakerStats);
+      // Use the live transcript to determine who spoke first (agent or caller)
+      const firstSpeakerRole = liveTranscript.length > 0 ? liveTranscript[0].role : undefined;
+      const speakerMapping = suggestSpeakerMapping(speakerStats, firstSpeakerRole);
+      console.log(`[Processor] Speaker mapping: caller=${speakerMapping.caller}, agent=${speakerMapping.agent} (first speaker: ${firstSpeakerRole ?? "unknown"})`);
       audioFeatures = extractAudioFeatures(deepgramResult, speakerMapping);
 
       // Store audioFeatures on the conversation record

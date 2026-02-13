@@ -62,14 +62,20 @@ export function analyzeSpeakers(
 }
 
 export function suggestSpeakerMapping(
-  stats: SpeakerStats[]
+  stats: SpeakerStats[],
+  firstSpeakerRole?: "caller" | "agent"
 ): { caller: number; agent: number } {
   if (stats.length < 2) {
     return { caller: 0, agent: 1 };
   }
 
-  // Heuristic: the first speaker in the audio is the caller
-  // stats are sorted by speaker number; speaker 0 typically speaks first
+  // If we know the role of the first speaker (e.g. from live transcript),
+  // use that to assign mapping. Speaker 0 is typically whoever speaks first.
+  if (firstSpeakerRole === "agent") {
+    return { caller: stats[1].speaker, agent: stats[0].speaker };
+  }
+
+  // Default: first speaker is the caller
   return { caller: stats[0].speaker, agent: stats[1].speaker };
 }
 
