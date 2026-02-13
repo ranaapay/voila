@@ -172,7 +172,7 @@ class CallerAgent:
         )
 
     async def generate_response(self, agent_message: str) -> str:
-        """Generate a caller response using fal.ai OpenRouter (GPT-4o-mini)."""
+        """Generate a caller response using OpenAI GPT-4o direct."""
         # Add agent message to history
         self.conversation_history.append({"role": "user", "content": agent_message})
 
@@ -191,9 +191,9 @@ class CallerAgent:
 
         self.latency_tracker.mark("llm_start")
         response = await self.http_client.post(
-            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Key {self.config.fal_api_key}",
+                "Authorization": f"Bearer {self.config.openai_api_key}",
                 "Content-Type": "application/json",
             },
             json={
@@ -225,7 +225,7 @@ class CallerAgent:
         return caller_response
 
     async def stream_llm_response(self, agent_message: str):
-        """Stream LLM response token-by-token using SSE from OpenRouter."""
+        """Stream LLM response token-by-token using SSE from OpenAI direct."""
         # Add agent message to history
         self.conversation_history.append({"role": "user", "content": agent_message})
 
@@ -247,9 +247,9 @@ class CallerAgent:
 
         async with self.http_client.stream(
             "POST",
-            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Key {self.config.fal_api_key}",
+                "Authorization": f"Bearer {self.config.openai_api_key}",
                 "Content-Type": "application/json",
             },
             json={
@@ -879,13 +879,13 @@ async def correct_stt_with_llm(
         client = http_client or httpx.AsyncClient(timeout=10.0)
         try:
             response = await client.post(
-                "https://fal.run/openrouter/router/openai/v1/chat/completions",
+                "https://api.groq.com/openai/v1/chat/completions",
                 headers={
-                    "Authorization": f"Key {config.fal_api_key}",
+                    "Authorization": f"Bearer {config.groq_api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": config.llm_model,
+                    "model": config.stt_correction_model,
                     "messages": [
                         {
                             "role": "system",

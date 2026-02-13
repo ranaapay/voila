@@ -126,7 +126,7 @@ class ResponderAgent:
             return ""
 
     async def generate_response(self, caller_message: str) -> str:
-        """Generate a response using fal.ai OpenRouter (GPT-4o-mini)."""
+        """Generate a response using OpenAI GPT-4o direct."""
         self.conversation_history.append({"role": "user", "content": caller_message})
         self.turn_count += 1
 
@@ -135,12 +135,12 @@ class ResponderAgent:
         for msg in self.conversation_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
-        llm_model = self.config.get("llm_model", "openai/gpt-4o-mini")
+        llm_model = self.config.get("llm_model", "gpt-4o")
 
         response = await self.http_client.post(
-            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Key {self.config['fal_api_key']}",
+                "Authorization": f"Bearer {self.config['openai_api_key']}",
                 "Content-Type": "application/json",
             },
             json={
@@ -163,7 +163,7 @@ class ResponderAgent:
         return assistant_response
 
     async def stream_llm_response(self, caller_message: str):
-        """Stream LLM response tokens from fal.ai OpenRouter (SSE format).
+        """Stream LLM response tokens from OpenAI direct (SSE format).
 
         Async generator that yields individual token strings as they arrive.
         After all tokens are yielded, the full response is added to conversation_history.
@@ -176,14 +176,14 @@ class ResponderAgent:
         for msg in self.conversation_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
-        llm_model = self.config.get("llm_model", "openai/gpt-4o-mini")
+        llm_model = self.config.get("llm_model", "gpt-4o")
 
         full_response = ""
         async with self.http_client.stream(
             "POST",
-            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Key {self.config['fal_api_key']}",
+                "Authorization": f"Bearer {self.config['openai_api_key']}",
                 "Content-Type": "application/json",
             },
             json={
@@ -228,13 +228,13 @@ class ResponderAgent:
 
         try:
             response = await self.http_client.post(
-                "https://fal.run/openrouter/router/openai/v1/chat/completions",
+                "https://api.groq.com/openai/v1/chat/completions",
                 headers={
-                    "Authorization": f"Key {self.config['fal_api_key']}",
+                    "Authorization": f"Bearer {self.config['groq_api_key']}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": self.config.get("llm_model", "openai/gpt-4o-mini"),
+                    "model": self.config.get("stt_correction_model", "llama-3.1-8b-instant"),
                     "messages": [
                         {
                             "role": "system",
@@ -431,8 +431,11 @@ def get_config() -> dict:
         "voila_api_url": os.environ.get("VOILA_API_URL", "http://localhost:3000"),
         "livekit_url": os.environ["LIVEKIT_URL"],
         "fal_api_key": os.environ["FAL_AI_API_KEY"],
+        "openai_api_key": os.environ.get("OPENAI_API_KEY", ""),
+        "groq_api_key": os.environ.get("GROQ_API_KEY", ""),
         "fal_tts_model": os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
-        "llm_model": os.environ.get("LLM_MODEL", "openai/gpt-4o-mini"),
+        "llm_model": os.environ.get("LLM_MODEL", "gpt-4o"),
+        "stt_correction_model": os.environ.get("STT_CORRECTION_MODEL", "llama-3.1-8b-instant"),
     }
 
 
