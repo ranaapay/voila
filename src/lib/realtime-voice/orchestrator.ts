@@ -13,6 +13,7 @@ import { sendShutdownSignal } from "@/lib/livekit/room-manager";
 import {
   stopEgressAndGetResult,
   isEgressStorageConfigured,
+  startRoomCompositeAudioEgress,
 } from "@/lib/livekit/egress-client";
 import {
   processCompletedSession,
@@ -103,6 +104,25 @@ export async function startVoiceTest(
 
   // Create the session
   const sessionResult = await createSession(params);
+
+  // Start egress recording immediately (before agents join)
+  try {
+    if (isEgressStorageConfigured()) {
+      const egressResult = await startRoomCompositeAudioEgress(
+        sessionResult.roomName,
+        sessionResult.sessionId
+      );
+      if (egressResult?.egressId) {
+        await db
+          .update(livekitSessions)
+          .set({ egressIds: [egressResult.egressId] })
+          .where(eq(livekitSessions.id, sessionResult.sessionId));
+      }
+    }
+  } catch (err) {
+    console.error("Failed to start egress early:", err);
+    // Non-fatal — continue without recording
+  }
 
   return {
     ...sessionResult,

@@ -24,7 +24,9 @@ print("[CallerAgent] Module loading...")
 import argparse
 import asyncio
 import io
+import json
 import os
+import re
 import signal
 import sys
 import time
@@ -152,6 +154,7 @@ class CallerAgent:
             session_id=session_id,
             max_turns=scenario.max_turns,
             api_url=config.voila_api_url,
+            report_to_api=True,
         )
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
@@ -219,6 +222,105 @@ class CallerAgent:
         self.conversation_history.append({"role": "assistant", "content": caller_response})
 
         return caller_response
+
+    async def stream_llm_response(self, agent_message: str):
+        """Stream LLM response token-by-token using SSE from OpenRouter."""
+        # Add agent message to history
+        self.conversation_history.append({"role": "user", "content": agent_message})
+
+        # Build messages array for OpenAI-compatible endpoint
+        messages = [
+            {"role": "system", "content": self.system_prompt}
+        ]
+        for msg in self.conversation_history:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+
+        # Softened focus reminder — no conversation end nudge
+        messages.append({
+            "role": "user",
+            "content": f"Son olarak temsilci şunu söyledi: \"{agent_message}\". Arayan olarak yanıtla. Türkçe yanıtla."
+        })
+
+        self.latency_tracker.mark("llm_start")
+        full_response = ""
+
+        async with self.http_client.stream(
+            "POST",
+            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Key {self.config.fal_api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": self.config.llm_model,
+                "messages": messages,
+                "max_tokens": 120,
+                "temperature": 0.7,
+                "stream": True,
+            },
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                payload = line[len("data: "):]
+                if payload.strip() == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload)
+                    token = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                    if token:
+                        full_response += token
+                        yield token
+                except (json.JSONDecodeError, IndexError, KeyError):
+                    continue
+
+        self.latency_tracker.mark("llm_complete")
+
+        # Add full response to history
+        self.conversation_history.append({"role": "assistant", "content": full_response})
+
+
+async def stream_response_and_speak(agent, audio_source, agent_message):
+    """Stream LLM response and speak sentences as they complete."""
+    queue = asyncio.Queue()
+    full_response = ""
+
+    async def llm_producer():
+        nonlocal full_response
+        sentence_buf = ""
+        async for token in agent.stream_llm_response(agent_message):
+            full_response += token
+            sentence_buf += token
+            # Check for sentence boundary
+            if re.search(r'[.!?]\s', sentence_buf):
+                # Split at the last sentence boundary
+                match = list(re.finditer(r'[.!?]\s', sentence_buf))
+                if match:
+                    last = match[-1]
+                    sentence = sentence_buf[:last.end()].strip()
+                    sentence_buf = sentence_buf[last.end():]
+                    if sentence:
+                        # Strip [CONVERSATION_END] marker before TTS
+                        clean = sentence.replace("[CONVERSATION_END]", "").strip()
+                        if clean:
+                            await queue.put(clean)
+        # Flush remaining
+        if sentence_buf.strip():
+            clean = sentence_buf.replace("[CONVERSATION_END]", "").strip()
+            if clean:
+                await queue.put(clean)
+        await queue.put(None)  # sentinel
+
+    async def tts_consumer():
+        while True:
+            sentence = await queue.get()
+            if sentence is None:
+                break
+            await speak(agent, audio_source, sentence)
+
+    await asyncio.gather(llm_producer(), tts_consumer())
+    return full_response
 
 
 async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
@@ -373,7 +475,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=350)
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=100)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -466,9 +568,13 @@ async def run_caller_agent_in_room(
                 stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
                 # Build context from recent conversation for better STT accuracy
-                stt_context = " ".join(
-                    t["content"] for t in agent.conversation_history[-3:]
-                ) if agent.conversation_history else ""
+                if agent.conversation_history:
+                    stt_context = " ".join(
+                        t["content"] for t in agent.conversation_history[-3:]
+                    )
+                else:
+                    # First STT call — use scenario context for proper noun recognition
+                    stt_context = f"{scenario.initial_message} {scenario.goal}"
                 agent_text = await transcribe_audio(
                     audio_data, speech_sample_rate, config,
                     http_client=agent.http_client, context=stt_context,
@@ -488,17 +594,19 @@ async def run_caller_agent_in_room(
                         print("[CallerAgent] Max turns reached, ending")
                         break
 
-                    # Generate and speak response
+                    # Generate and speak response (streaming LLM + sentence-level TTS)
                     llm_start_ts = time.time()
-                    response = await agent.generate_response(agent_text)
-                    llm_end_ts = time.time()
-                    print(f"[CallerAgent] Responding: {response}")
-
-                    tts_start_ts = time.time()
-                    await speak(agent, audio_source, response)
+                    response = await stream_response_and_speak(agent, audio_source, agent_text)
                     tts_end_ts = time.time()
+                    llm_end_ts = tts_end_ts  # Combined timing
+                    print(f"[CallerAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
-                    await agent.conv_manager.report_turn("caller", response)
+
+                    # Check for conversation end marker in streamed response
+                    if agent.conv_manager.check_end_marker(response):
+                        print("[CallerAgent] Detected [CONVERSATION_END] marker in response")
+                        agent.conv_manager.ended = True
+                        agent.conv_manager.end_reason = "goal_achieved"
 
                     # If conversation ended, notify the responder via data channel
                     if agent.conv_manager.ended:
@@ -512,6 +620,7 @@ async def run_caller_agent_in_room(
                     agent.latency_tracker.log_turn_latency()
 
                     # Report caller turn telemetry (self-reported, accurate timing)
+                    tts_start_ts = llm_start_ts  # Streaming: TTS starts as LLM streams
                     vad_start_ms = (vad_start_ts - session_start) * 1000
                     vad_end_ms = (vad_end_ts - session_start) * 1000
                     stt_start_ms = (stt_start_ts - session_start) * 1000
