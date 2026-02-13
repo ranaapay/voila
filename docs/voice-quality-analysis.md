@@ -120,6 +120,45 @@ The repetition happens because STT garbles the answer → agent doesn't register
 
 *Total includes waiting for other agent to finish speaking + VAD detection time + cooldowns
 
+### 6. Fixed Cooldown Creates Race Conditions (P0 — Architecture)
+
+**Problem**: Both agents use `await asyncio.sleep(1.0)` after speaking before re-enabling VAD. This is a **fixed delay workaround** for audio propagation, not proper event-driven coordination.
+
+**Race condition scenario**:
+```
+0ms   Agent A finishes TTS playback locally
+0ms   Agent A publishes "TURN_DONE"
+0ms   Agent A sleeps for 1000ms
+50ms  Agent B receives "TURN_DONE" signal
+200ms Agent A's audio still arriving at Agent B ← OVERLAP WINDOW
+1000ms Agent A re-enables VAD
+```
+
+**Current mitigation**: 1s delay is long enough for most networks (but wastes time on fast networks)
+
+**Proper solution**: Receiver should detect audio completion, not rely on sender's fixed delay (see Fix 5)
+
+### 7. No Message Deduplication (P1 — Reliability)
+
+**Problem**: Initial message and turn signals have no sequence numbers or deduplication logic.
+
+**Failure scenarios**:
+1. Handshake timeout + retry → `RESPONDER_READY` sent twice → caller might start conversation twice
+2. Network hiccup → `TURN_DONE` delivered twice → receiver processes same turn twice
+3. Agent crash during handshake → inconsistent state (one agent thinks handshake complete, other doesn't)
+
+**Current mitigation**: None — relies on LiveKit data channel reliability (which is high, but not 100%)
+
+**Proper solution**: Add message IDs and idempotency (see Fix 4)
+
+### 8. Caller TTS Not Pre-Warmed (P2 — Inconsistency)
+
+**Current**: Support agent has explicit TTS warmup. Caller relies on initial message pre-synthesis (which may complete before handshake, wasting the warmup effect).
+
+**Impact**: Caller's first **response** (not initial message) might hit 6s cold start if initial message synthesis was too fast.
+
+**Solution**: Add explicit warmup to caller agent (see Fix 6)
+
 ---
 
 ## What's Working Well
@@ -214,11 +253,114 @@ await warmup_task  # Ensure TTS model is warm before conversation starts
 
 **Caller** (`agents/caller_agent/main.py`): Already has pre-synthesis (which implicitly warms TTS). But add explicit warmup for the response TTS calls.
 
-### Fix 4: Reduce Post-Speech Cooldown
+### Fix 4: Add Message Deduplication (P1 — Race Condition)
 
-**Current**: 1.0s cooldown after speaking (both agents)
+**Problem**: Initial message could be sent twice if handshake times out and retries. No protection against duplicate delivery.
 
-**New**: 0.5s — less needed with batched TTS (fewer gap-related issues).
+**Solution**: Add message IDs to initial message and track processed messages.
+
+```python
+# In caller_agent/main.py, before sending initial message:
+message_id = str(uuid.uuid4())
+await room.local_participant.publish_data(
+    f"INITIAL_MESSAGE:{message_id}".encode()
+)
+
+# In support_agent/main.py, track processed messages:
+processed_messages = set()
+
+@room.on("data_received")
+def on_data_received(data: rtc.DataPacket):
+    message = data.data.decode("utf-8")
+    if message.startswith("INITIAL_MESSAGE:"):
+        msg_id = message.split(":", 1)[1]
+        if msg_id in processed_messages:
+            return  # Skip duplicate
+        processed_messages.add(msg_id)
+```
+
+**Expected result**: No duplicate initial messages even if network hiccups cause retries.
+
+### Fix 5: Replace Fixed Cooldown with Event-Driven Coordination (P0 — Architecture)
+
+**Current Problem**: 1.0s fixed `asyncio.sleep()` after speaking ([agents.md:404](agents.md#L404)) is a race condition workaround:
+
+```python
+# CURRENT (both agents):
+await room.local_participant.publish_data(b"CALLER_TURN_DONE")
+await asyncio.sleep(1.0)  # Wait for audio to propagate
+listening_enabled.set()
+```
+
+**Why this is risky**:
+- Audio transmission can take >1s on slow networks → other agent responds while you're still audible
+- Audio transmission can take <500ms on fast networks → wastes 500ms per turn
+- Creates artificial conversation delays (2s per exchange = 1s × 2 agents)
+
+**Root cause**: Sender knows when TTS *finishes locally*, but doesn't know when audio *finishes playing remotely*.
+
+**Better solution**: Receiver-side audio completion detection
+
+```python
+# SENDER (publish audio end timestamp):
+last_audio_timestamp = time.time()
+await room.local_participant.publish_data(
+    f"TURN_DONE:{last_audio_timestamp}".encode()
+)
+await asyncio.sleep(0.3)  # Minimal safety margin
+listening_enabled.set()
+
+# RECEIVER (wait for actual audio completion):
+@room.on("data_received")
+def on_data_received(data: rtc.DataPacket):
+    message = data.data.decode("utf-8")
+    if message.startswith("TURN_DONE:"):
+        timestamp = float(message.split(":", 1)[1])
+        # Wait until audio track actually stops
+        await wait_for_audio_silence(timeout=5.0)
+        other_speaking.set()  # Now safe to respond
+
+async def wait_for_audio_silence(timeout: float):
+    """Wait until remote audio track shows no activity."""
+    start = time.time()
+    while time.time() - start < timeout:
+        # Check audio track stats or VAD silence
+        if remote_track.is_silent(duration_ms=500):
+            return
+        await asyncio.sleep(0.1)
+```
+
+**Expected result**:
+- Faster response on good networks (no artificial 1s delay)
+- Safer on slow networks (waits for actual silence)
+- Saves ~2s per conversation exchange (1s × 2 agents)
+
+**Alternative (simpler)**: Reduce to 0.5s as interim fix, implement full solution later.
+
+### Fix 6: Add Explicit Caller TTS Warmup (P2 — Consistency)
+
+**Current**: Only support agent has explicit warmup. Caller relies on initial message pre-synthesis to warm TTS.
+
+**Problem**: If initial message synthesis completes too quickly, subsequent caller responses might hit cold TTS.
+
+**Solution**: Add explicit warmup to caller agent (same pattern as support agent).
+
+```python
+# In caller_agent/main.py, after connection:
+async def warmup_tts():
+    try:
+        async for _ in agent.tts.stream("Merhaba"):
+            pass
+        print("[CallerAgent] TTS warmed up")
+    except Exception as e:
+        print(f"[CallerAgent] TTS warmup failed: {e}")
+
+warmup_task = asyncio.create_task(warmup_tts())
+# ... continue with connection setup ...
+await warmup_task  # Ensure warm before conversation
+```
+
+**Expected result**: Consistent TTS latency for both agents across all turns.
 
 ---
 
@@ -232,6 +374,10 @@ await warmup_task  # Ensure TTS model is warm before conversation starts
 | Transcript ≈ audio | Mismatch (fragments vs clean text) | Closer match |
 | Conversation repetition | Frequent | Reduced |
 | Number of TTS calls per turn | 2-4 | 2 (first sentence + remainder batch) |
+| **Artificial conversation delay** | **2s per exchange (1s × 2)** | **0s (event-driven) or 1s (0.5s × 2)** |
+| **Duplicate message handling** | **Unprotected** | **Deduplication via message IDs** |
+| **Race conditions** | **Fixed sleep masks timing issues** | **Event-driven coordination** |
+| **Caller TTS consistency** | **May hit cold start** | **Pre-warmed like support agent** |
 
 ---
 
@@ -241,13 +387,38 @@ await warmup_task  # Ensure TTS model is warm before conversation starts
 - **STT correction**: Keeping Gemini 2.0 Flash (works well when input is reasonable)
 - **LLM provider**: Keeping OpenAI GPT-4o direct
 - **TTS provider**: Keeping Freya TTS streaming
-- **Turn signaling**: Working correctly, no changes needed
+- **Turn signaling**: Data channel approach is correct, just needs deduplication
 - **Transcript reporting**: Each agent reports its own LLM text, working correctly
+
+---
+
+## Summary: Audio Quality vs Architecture
+
+This analysis identified **two categories** of issues:
+
+### Category 1: Audio Quality (P0 — User-Facing)
+**Symptoms**: Fragmented speech, transcript doesn't match audio, STT garbling, repetition
+**Root cause**: Sentence-level TTS creates gaps between chunks
+**Fixes**: 1-3 (batched TTS, no comma split, warmup)
+**Impact**: Directly visible to users, affects conversation success rate
+
+### Category 2: Architecture (P0-P2 — Reliability)
+**Symptoms**: Rare edge cases (duplicate messages, timing-dependent overlaps, inconsistent warmup)
+**Root cause**: Fixed delays instead of event-driven coordination, no idempotency
+**Fixes**: 4-6 (message IDs, event-driven cooldown, caller warmup)
+**Impact**: System reliability under network variability, scalability
+
+**Recommendation**: Implement **both categories** but in two phases:
+1. **Phase 1**: Fixes 1-3 (audio quality) — unblocks user testing
+2. **Phase 2**: Fixes 4-6 (architecture) — production hardening
+
+**Why not combine?** Batched TTS (Fix 1) significantly changes audio timing, which could mask or expose issues with fixed cooldowns (Fix 5). Better to fix audio first, measure timing, then optimize coordination.
 
 ---
 
 ## Verification Checklist
 
+### Audio Quality (Fixes 1-3)
 - [ ] Deploy both agents to Fly.io
 - [ ] Run a voice test conversation
 - [ ] Check TTS logs: first sentence alone, remaining batched (not 3-4 separate TTS calls)
@@ -259,11 +430,71 @@ await warmup_task  # Ensure TTS model is warm before conversation starts
 - [ ] Conversation should progress without excessive repetition
 - [ ] No overlaps (should remain fixed)
 
+### Architectural Improvements (Fixes 4-6)
+- [ ] **Message deduplication**: Check logs for duplicate initial messages (should be 0)
+- [ ] **Message deduplication**: Verify `INITIAL_MESSAGE:{uuid}` format in data channel logs
+- [ ] **Cooldown timing**: Measure conversation exchange delay (should be <1s total, ideally <0.5s with event-driven)
+- [ ] **Cooldown timing**: Check for overlaps on slow networks (WiFi with 200ms+ latency)
+- [ ] **Cooldown timing**: Verify no artificial pauses on fast networks
+- [ ] **Caller TTS warmup**: Check caller's first response latency (should be <3s, not 6s+)
+- [ ] **Caller TTS warmup**: Verify warmup log message appears before conversation starts
+- [ ] **Race conditions**: Run 10 tests, check for any timing-related failures or duplicates
+
 ---
 
 ## Files to Modify
 
-| File | Changes |
-|------|---------|
-| `agents/caller_agent/main.py` | Batch TTS in `stream_response_and_speak()`, remove comma split (~line 297-299), reduce cooldown to 0.5s |
-| `agents/support_agent/main.py` | Batch TTS in `stream_response_and_speak()` + `_speak_sentences()`, remove comma split (~line 397-399), await warmup, reduce cooldown to 0.5s |
+| File | Changes | Priority |
+|------|---------|----------|
+| `agents/caller_agent/main.py` | **Fix 1**: Batch TTS in `stream_response_and_speak()` (~line 250-350) | P0 |
+| | **Fix 2**: Remove comma split (~line 297-299) | P0 |
+| | **Fix 4**: Add message ID to initial message send | P1 |
+| | **Fix 5**: Replace `asyncio.sleep(1.0)` with event-driven or reduce to 0.5s (~line 450) | P0 |
+| | **Fix 6**: Add explicit TTS warmup task (~line 550) | P2 |
+| `agents/support_agent/main.py` | **Fix 1**: Batch TTS in `stream_response_and_speak()` + `_speak_sentences()` (~line 350-450) | P0 |
+| | **Fix 2**: Remove comma split (~line 397-399) | P0 |
+| | **Fix 3**: Await warmup task completion (~line 597) | P1 |
+| | **Fix 4**: Track processed message IDs in `on_data_received` (~line 485) | P1 |
+| | **Fix 5**: Replace `asyncio.sleep(1.0)` with event-driven or reduce to 0.5s (~line 550) | P0 |
+
+**Implementation order**:
+1. **Phase 1 (Audio Quality)**: Fixes 1-3 — Solve immediate audio fragmentation issue
+2. **Phase 2 (Architecture)**: Fixes 4-6 — Improve reliability and remove race conditions
+
+---
+
+## Architectural Q&A: Race Conditions & Design Patterns
+
+Based on deep-dive analysis of the turn-taking system:
+
+### Q: Why does the fixed 1s cooldown work most of the time?
+**A**: 1s is empirically sufficient for typical network latency (50-200ms) + audio propagation (100-300ms) + processing buffer (200ms). But it's **defensive programming** that masks the real issue: sender doesn't know when receiver actually hears silence.
+
+### Q: Is the data channel approach for turn signaling correct?
+**A**: **Yes** — LiveKit data channels are the standard for WebRTC control signaling. The issue isn't the transport, it's the **lack of idempotency** and **ack mechanism**. Solution: Add message IDs (Fix 4), not change transport.
+
+### Q: Why aren't turn signals and audio playback parallel?
+**A**: They **should be sequential** for correctness:
+```python
+# CORRECT (current):
+await publish_data(b"CALLER_SPEAKING")  # 1. Signal intent
+await play_audio(...)                   # 2. Play audio
+await publish_data(b"CALLER_TURN_DONE") # 3. Signal completion
+
+# WRONG (parallel):
+await asyncio.gather(
+    publish_data(b"CALLER_SPEAKING"),
+    play_audio(...)  # If this finishes first, TURN_DONE might arrive before audio!
+)
+```
+
+Ordering guarantee is critical: other agent must receive `SPEAKING` before audio starts, and `TURN_DONE` after audio completes.
+
+### Q: Could we initialize VAD earlier (at agent creation, not connection)?
+**A**: **No** — VAD needs the LiveKit audio stream as input, which doesn't exist until `room.connect()` completes. You can pre-load the VAD **model** (which is already cached by livekit-agents), but not create the **stream** until audio feed is available.
+
+### Q: What's the most important fix?
+**A**: **Fix 1 (batched TTS)** — it's the root cause of transcript≠audio mismatch, which breaks user trust. Architectural fixes (4-6) are important for production reliability, but won't impact user perception as much.
+
+### Q: Should we implement event-driven cooldown (Fix 5) in Phase 1?
+**A**: **No** — batched TTS will change audio timing characteristics. Measure the new timing first, then optimize cooldown. Interim: reduce to 0.5s (safe enough with batching). Full event-driven solution in Phase 2.
