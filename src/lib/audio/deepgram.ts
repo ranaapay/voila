@@ -35,6 +35,7 @@ export async function transcribeAudio(
     punctuate: true,
     utterances: true,
     smart_format: true,
+    detect_language: true,
     mimetype,
   });
 
