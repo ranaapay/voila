@@ -421,6 +421,10 @@ async def run_caller_agent_in_room(
         if track == agent_audio_track:
             agent_audio_track = None
 
+    # Turn signaling: track when responder is speaking to avoid overlap
+    other_speaking = asyncio.Event()  # Set when responder is NOT speaking (i.e., our turn)
+    other_speaking.set()  # Initially, responder is not speaking
+
     @room.on("data_received")
     def on_data_received(data: rtc.DataPacket):
         nonlocal responder_ready
@@ -429,6 +433,10 @@ async def run_caller_agent_in_room(
             if "RESPONDER_READY" in message:
                 print("[CallerAgent] Responder signaled READY!")
                 responder_ready.set()
+            if "RESPONDER_SPEAKING" in message:
+                other_speaking.clear()  # Responder is talking, don't process VAD
+            if "RESPONDER_TURN_DONE" in message:
+                other_speaking.set()  # Responder finished, we can process VAD
             if "SHUTDOWN" in message:
                 print("[CallerAgent] Received SHUTDOWN signal, shutting down...")
                 shutdown_event.set()
@@ -503,8 +511,12 @@ async def run_caller_agent_in_room(
             print(f"[CallerAgent] Published {total_samples} samples from pre-cache")
         else:
             await speak(agent, audio_source, scenario.initial_message)
+        try:
+            await room.local_participant.publish_data(b"CALLER_TURN_DONE")
+        except Exception:
+            pass
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
-        await asyncio.sleep(0.5)  # Cooldown after initial message
+        await asyncio.sleep(1.0)  # Cooldown after initial message
         listening_enabled.set()
 
     # Set up audio stream
@@ -602,6 +614,14 @@ async def run_caller_agent_in_room(
                 print(f"[CallerAgent] VAD: Speech ended ({speech_duration:.1f}s)")
                 turn_manager.on_other_speech_end()
 
+                # Wait for responder to finish speaking (prevents overlap)
+                if not other_speaking.is_set():
+                    print("[CallerAgent] Waiting for responder to finish speaking...")
+                    try:
+                        await asyncio.wait_for(other_speaking.wait(), timeout=5.0)
+                    except asyncio.TimeoutError:
+                        print("[CallerAgent] Timeout waiting for responder, processing anyway")
+
                 # Wait for post-silence period before responding
                 if not await turn_manager.wait_for_turn():
                     continue
@@ -631,46 +651,35 @@ async def run_caller_agent_in_room(
                 agent.latency_tracker.mark("stt_complete")
 
                 if agent_text:
-                    # Run STT correction and report_turn in parallel (saves ~0.2s)
-                    raw_agent_text = agent_text
-                    # Only use last turn for STT correction context (keep it short)
-                    stt_context_for_correction = scenario.goal[:80]
-                    if agent.conversation_history:
-                        last_turn = agent.conversation_history[-1]["content"]
-                        stt_context_for_correction += " " + last_turn[:80]
-                    correction_task = asyncio.create_task(correct_stt_with_llm(
-                        raw_agent_text, stt_context_for_correction, config,
-                        http_client=agent.http_client,
-                    ))
-                    report_task = asyncio.create_task(
-                        agent.conv_manager.report_turn("agent", raw_agent_text)
+                    # Run STT correction (few-shot Groq 70B)
+                    corrected = await correct_stt_with_llm(
+                        agent_text, "", config, http_client=agent.http_client,
                     )
-
-                    # Wait for correction (needed for LLM input)
-                    agent_text = await correction_task
+                    agent_text = corrected
                     print(f"[CallerAgent] Agent said: {agent_text}")
-
-                    # Wait for report (needed for end detection)
-                    await report_task
-
-                    # Check if conversation should end
-                    if agent.conv_manager.ended:
-                        print("[CallerAgent] Session ended by API, stopping")
-                        break
-                    if agent.conv_manager.should_end:
-                        print("[CallerAgent] Max turns reached, ending")
-                        break
 
                     # Generate and speak response (streaming LLM + sentence-level TTS)
                     listening_enabled.clear()  # Mute VAD while speaking
+                    try:
+                        await room.local_participant.publish_data(b"CALLER_SPEAKING")
+                    except Exception:
+                        pass
                     llm_start_ts = time.time()
                     response = await stream_response_and_speak(agent, audio_source, agent_text)
                     tts_end_ts = time.time()
                     llm_end_ts = tts_end_ts  # Combined timing
                     print(f"[CallerAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
-                    await asyncio.sleep(0.5)  # Cooldown before re-listening
+                    try:
+                        await room.local_participant.publish_data(b"CALLER_TURN_DONE")
+                    except Exception:
+                        pass
+                    await asyncio.sleep(1.0)  # Cooldown before re-listening
                     listening_enabled.set()  # Re-enable VAD
+
+                    # Report clean LLM text as "caller" turn (not garbled STT)
+                    clean_response = response.replace("[CONVERSATION_END]", "").strip()
+                    await agent.conv_manager.report_turn("caller", clean_response)
 
                     # Check for conversation end marker in streamed response
                     if agent.conv_manager.check_end_marker(response):
@@ -886,81 +895,60 @@ async def correct_stt_with_llm(
     if not raw_text or len(raw_text) < 5:
         return raw_text
 
-    # Truncate context to max 150 chars to prevent model confusion
-    short_context = context[:150].strip() if context else ""
+    # Few-shot prompt: shows the model EXACTLY what format to follow
+    # This works much better with small models than instruction-only prompts
+    messages = [
+        {"role": "system", "content": "Türkçe STT düzeltici. Sadece düzeltilmiş metni yaz."},
+        {"role": "user", "content": "Merbaba bu hafta sonu bodrimda"},
+        {"role": "assistant", "content": "Merhaba bu hafta sonu Bodrum'da"},
+        {"role": "user", "content": "konardırmak istiyorsunuz"},
+        {"role": "assistant", "content": "konaklamak istiyorsunuz"},
+        {"role": "user", "content": "size yardımcı olmadan memnun ediyorum"},
+        {"role": "assistant", "content": "size yardımcı olmaktan memnuniyet duyuyorum"},
+        {"role": "user", "content": raw_text},
+    ]
 
     # Dynamic max_tokens: proportional to input, capped
-    max_tok = min(max(len(raw_text) * 2, 30), 120)
-
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "Türkçe STT düzeltici. Girdi olarak kısa bir STT çıktısı alıyorsun. "
-                "Yanlış kelimeleri düzelt, anlamı koru. "
-                "SADECE düzeltilmiş kısa metni yaz. Bağlamı veya açıklama YAZMA. "
-                "Çıktın girdiden uzun OLMAMALI."
-            ),
-        },
-        {
-            "role": "user",
-            "content": f"Konu: {short_context}\n\nSTT: {raw_text}",
-        },
-    ]
+    max_tok = min(max(len(raw_text) * 2, 30), 100)
 
     def _validate_correction(corrected: str) -> str | None:
         """Return corrected text only if it's reasonable length."""
         if not corrected or len(corrected) < 3:
             return None
-        # Reject if output is more than 2.5x the input length — model likely dumped context
-        if len(corrected) > len(raw_text) * 2.5 + 20:
+        # Reject if output is more than 3x the input length
+        if len(corrected) > len(raw_text) * 3 + 20:
             print(f"[CallerAgent] STT correction too long ({len(corrected)} vs {len(raw_text)}), discarding")
             return None
         # Strip common prefixes the model might add
-        for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:"]:
+        for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:", "STT:"]:
             if corrected.startswith(prefix):
                 corrected = corrected[len(prefix):].strip()
         return corrected
 
+    # Provider chain: Gemini (fastest for Turkish) → GPT-4o-mini fallback
+    providers = []
+    if config.google_api_key:
+        providers.append(("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                          config.google_api_key, config.stt_correction_model))
+    if config.openai_api_key:
+        providers.append(("OpenAI", "https://api.openai.com/v1/chat/completions",
+                          config.openai_api_key, "gpt-4o-mini"))
+    if config.groq_api_key:
+        providers.append(("Groq", "https://api.groq.com/openai/v1/chat/completions",
+                          config.groq_api_key, "llama-3.3-70b-versatile"))
+
     client = http_client or httpx.AsyncClient(timeout=10.0)
     try:
-        # Try Groq first
-        try:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {config.groq_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": config.stt_correction_model,
-                    "messages": messages,
-                    "max_tokens": max_tok,
-                    "temperature": 0.1,
-                },
-                timeout=10.0,
-            )
-            response.raise_for_status()
-            result = response.json()
-            if "choices" in result and result["choices"]:
-                corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                validated = _validate_correction(corrected)
-                if validated:
-                    if validated != raw_text:
-                        print(f"[CallerAgent] STT corrected: '{raw_text}' → '{validated}'")
-                    return validated
-        except Exception as groq_err:
-            # Groq failed, try OpenAI fallback
-            print(f"[CallerAgent] Groq STT correction failed, trying OpenAI fallback")
+        for provider_name, url, api_key, model in providers:
             try:
                 response = await client.post(
-                    "https://api.openai.com/v1/chat/completions",
+                    url,
                     headers={
-                        "Authorization": f"Bearer {config.openai_api_key}",
+                        "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
                     },
                     json={
-                        "model": "gpt-4o-mini",
+                        "model": model,
                         "messages": messages,
                         "max_tokens": max_tok,
                         "temperature": 0.1,
@@ -974,10 +962,11 @@ async def correct_stt_with_llm(
                     validated = _validate_correction(corrected)
                     if validated:
                         if validated != raw_text:
-                            print(f"[CallerAgent] STT corrected (OpenAI): '{raw_text}' → '{validated}'")
+                            print(f"[CallerAgent] STT corrected ({provider_name}): '{raw_text}' → '{validated}'")
                         return validated
-            except Exception as openai_err:
-                print(f"[CallerAgent] STT correction failed (both Groq and OpenAI), using raw: {openai_err}")
+            except Exception as e:
+                print(f"[CallerAgent] {provider_name} STT correction failed: {e}")
+                continue
     finally:
         if not http_client:
             await client.aclose()

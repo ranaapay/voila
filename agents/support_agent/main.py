@@ -222,83 +222,57 @@ class ResponderAgent:
             yield chunk
 
     async def correct_stt(self, raw_text: str, context: str) -> str:
-        """Use LLM to fix garbled Turkish STT output."""
+        """Use LLM to fix garbled Turkish STT output with few-shot examples."""
         if not raw_text or len(raw_text) < 5:
             return raw_text
 
-        # Truncate context to max 150 chars to prevent model confusion
-        short_context = context[:150].strip() if context else ""
-
-        # Dynamic max_tokens: proportional to input, capped
-        max_tok = min(max(len(raw_text) * 2, 30), 120)
-
+        # Few-shot prompt: shows the model EXACTLY what format to follow
         correction_messages = [
-            {
-                "role": "system",
-                "content": (
-                    "Türkçe STT düzeltici. Girdi olarak kısa bir STT çıktısı alıyorsun. "
-                    "Yanlış kelimeleri düzelt, anlamı koru. "
-                    "SADECE düzeltilmiş kısa metni yaz. Bağlamı veya açıklama YAZMA. "
-                    "Çıktın girdiden uzun OLMAMALI."
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"Konu: {short_context}\n\nSTT: {raw_text}",
-            },
+            {"role": "system", "content": "Türkçe STT düzeltici. Sadece düzeltilmiş metni yaz."},
+            {"role": "user", "content": "Merbaba bu hafta sonu bodrimda"},
+            {"role": "assistant", "content": "Merhaba bu hafta sonu Bodrum'da"},
+            {"role": "user", "content": "konardırmak istiyorsunuz"},
+            {"role": "assistant", "content": "konaklamak istiyorsunuz"},
+            {"role": "user", "content": "size yardımcı olmadan memnun ediyorum"},
+            {"role": "assistant", "content": "size yardımcı olmaktan memnuniyet duyuyorum"},
+            {"role": "user", "content": raw_text},
         ]
 
-        def _validate_correction(corrected: str) -> str | None:
-            """Return corrected text only if it's reasonable length."""
+        max_tok = min(max(len(raw_text) * 2, 30), 100)
+
+        def _validate(corrected: str) -> str | None:
             if not corrected or len(corrected) < 3:
                 return None
-            # Reject if output is more than 2.5x the input length — model likely dumped context
-            if len(corrected) > len(raw_text) * 2.5 + 20:
+            if len(corrected) > len(raw_text) * 3 + 20:
                 print(f"[ResponderAgent] STT correction too long ({len(corrected)} vs {len(raw_text)}), discarding")
                 return None
-            # Strip common prefixes the model might add
-            for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:"]:
+            for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:", "STT:"]:
                 if corrected.startswith(prefix):
                     corrected = corrected[len(prefix):].strip()
             return corrected
 
-        # Try Groq first
-        try:
-            response = await self.http_client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self.config['groq_api_key']}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.config.get("stt_correction_model", "llama-3.1-8b-instant"),
-                    "messages": correction_messages,
-                    "max_tokens": max_tok,
-                    "temperature": 0.1,
-                },
-                timeout=10.0,
-            )
-            response.raise_for_status()
-            result = response.json()
-            if "choices" in result and result["choices"]:
-                corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                validated = _validate_correction(corrected)
-                if validated:
-                    if validated != raw_text:
-                        print(f"[ResponderAgent] STT corrected: '{raw_text}' → '{validated}'")
-                    return validated
-        except Exception as e:
-            print(f"[ResponderAgent] Groq STT correction failed, trying OpenAI fallback")
-            # Fallback to OpenAI
+        # Provider chain: Gemini (fastest for Turkish) → GPT-4o-mini fallback
+        providers = []
+        if self.config.get("google_api_key"):
+            providers.append(("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                              self.config["google_api_key"], self.config.get("stt_correction_model", "gemini-2.0-flash")))
+        if self.config.get("openai_api_key"):
+            providers.append(("OpenAI", "https://api.openai.com/v1/chat/completions",
+                              self.config["openai_api_key"], "gpt-4o-mini"))
+        if self.config.get("groq_api_key"):
+            providers.append(("Groq", "https://api.groq.com/openai/v1/chat/completions",
+                              self.config["groq_api_key"], "llama-3.3-70b-versatile"))
+
+        for provider_name, url, api_key, model in providers:
             try:
                 response = await self.http_client.post(
-                    "https://api.openai.com/v1/chat/completions",
+                    url,
                     headers={
-                        "Authorization": f"Bearer {self.config['openai_api_key']}",
+                        "Authorization": f"Bearer {api_key}",
                         "Content-Type": "application/json",
                     },
                     json={
-                        "model": "gpt-4o-mini",
+                        "model": model,
                         "messages": correction_messages,
                         "max_tokens": max_tok,
                         "temperature": 0.1,
@@ -309,13 +283,14 @@ class ResponderAgent:
                 result = response.json()
                 if "choices" in result and result["choices"]:
                     corrected = result["choices"][0].get("message", {}).get("content", "").strip()
-                    validated = _validate_correction(corrected)
+                    validated = _validate(corrected)
                     if validated:
                         if validated != raw_text:
-                            print(f"[ResponderAgent] STT corrected (OpenAI): '{raw_text}' → '{validated}'")
+                            print(f"[ResponderAgent] STT corrected ({provider_name}): '{raw_text}' → '{validated}'")
                         return validated
-            except Exception as e2:
-                print(f"[ResponderAgent] OpenAI STT correction also failed, using raw: {e2}")
+            except Exception as e:
+                print(f"[ResponderAgent] {provider_name} STT correction failed: {e}")
+                continue
 
         return raw_text
 
@@ -489,9 +464,10 @@ def get_config() -> dict:
         "fal_api_key": os.environ["FAL_AI_API_KEY"],
         "openai_api_key": os.environ.get("OPENAI_API_KEY", ""),
         "groq_api_key": os.environ.get("GROQ_API_KEY", ""),
+        "google_api_key": os.environ.get("GOOGLE_API_KEY", ""),
         "fal_tts_model": os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
         "llm_model": os.environ.get("LLM_MODEL", "gpt-4o"),
-        "stt_correction_model": os.environ.get("STT_CORRECTION_MODEL", "llama-3.1-8b-instant"),
+        "stt_correction_model": os.environ.get("STT_CORRECTION_MODEL", "gemini-2.0-flash"),
     }
 
 
@@ -538,6 +514,10 @@ async def run_responder_agent_in_room(
     # Shutdown event — set by SHUTDOWN data message from server
     shutdown_event = asyncio.Event()
 
+    # Turn signaling: track when caller is speaking to avoid overlap
+    other_speaking = asyncio.Event()  # Set when caller is NOT speaking (i.e., our turn)
+    other_speaking.set()  # Initially, caller hasn't started
+
     @room.on("data_received")
     def on_data_received(data: rtc.DataPacket):
         try:
@@ -548,6 +528,10 @@ async def run_responder_agent_in_room(
             if "CALLER_END" in message:
                 print("[ResponderAgent] Caller signaled end of conversation, shutting down...")
                 shutdown_event.set()
+            if "CALLER_SPEAKING" in message:
+                other_speaking.clear()  # Caller is talking, don't process VAD
+            if "CALLER_TURN_DONE" in message:
+                other_speaking.set()  # Caller finished, we can process VAD
         except Exception as e:
             print(f"[ResponderAgent] Error handling data: {e}")
 
@@ -678,6 +662,14 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] VAD: Speech ended ({speech_duration:.1f}s)")
                 turn_manager.on_other_speech_end()
 
+                # Wait for caller to finish speaking (prevents overlap)
+                if not other_speaking.is_set():
+                    print("[ResponderAgent] Waiting for caller to finish speaking...")
+                    try:
+                        await asyncio.wait_for(other_speaking.wait(), timeout=5.0)
+                    except asyncio.TimeoutError:
+                        print("[ResponderAgent] Timeout waiting for caller, processing anyway")
+
                 # Wait for post-silence period before responding
                 if not await turn_manager.wait_for_turn():
                     continue
@@ -706,40 +698,16 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                 if caller_text:
-                    # Run STT correction and report_turn in parallel (saves ~0.2s)
-                    raw_caller_text = caller_text
-                    # Only use last turn for STT correction context (keep it short)
-                    stt_correction_context = scenario_context[:80]
-                    if len(agent.conversation_history) > 1:
-                        last_msg = next(
-                            (m["content"] for m in reversed(agent.conversation_history) if m["role"] != "system"),
-                            ""
-                        )
-                        stt_correction_context += " " + last_msg[:80]
-                    correction_task = asyncio.create_task(
-                        agent.correct_stt(raw_caller_text, stt_correction_context)
-                    )
-                    report_task = asyncio.create_task(
-                        report_turn(session_id, config["voila_api_url"], "caller", raw_caller_text, http_client=agent.http_client)
-                    )
-
-                    # Wait for correction (needed for LLM input)
-                    caller_text = await correction_task
+                    # Run STT correction (few-shot Groq 70B)
+                    corrected = await agent.correct_stt(caller_text, "")
+                    caller_text = corrected
                     print(f"[ResponderAgent] Caller said: {caller_text}")
-
-                    # Wait for report (needed for end detection)
-                    turn_result = await report_task
 
                     # Compute VAD timing (used later in agent telemetry)
                     vad_start_ms = (vad_start_ts - session_start) * 1000
                     vad_end_ms = (vad_end_ts - session_start) * 1000
                     stt_start_ms = (stt_start_ts - session_start) * 1000
                     stt_end_ms = (stt_end_ts - session_start) * 1000
-
-                    # Check if session has ended
-                    if turn_result.get("status") == "ended":
-                        print("[ResponderAgent] Session ended by API, stopping")
-                        break
 
                     # Check if should end
                     if agent.should_end():
@@ -751,14 +719,33 @@ async def run_responder_agent_in_room(
                     tts_start_ts = llm_start_ts
                     first_tts_chunk = True  # Will be set by timing below
                     listening_enabled.clear()  # Mute VAD while speaking
+                    try:
+                        await room.local_participant.publish_data(b"RESPONDER_SPEAKING")
+                    except Exception:
+                        pass
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
                     tts_end_ts = time.time()
                     llm_end_ts = tts_end_ts
                     tts_first_chunk_ts = llm_start_ts  # Approximate
                     print(f"[ResponderAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
-                    await asyncio.sleep(0.5)  # Cooldown before re-listening
+                    try:
+                        await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
+                    except Exception:
+                        pass
+                    await asyncio.sleep(1.0)  # Cooldown before re-listening
                     listening_enabled.set()  # Re-enable VAD
+
+                    # Report clean LLM text as "agent" turn (not garbled STT)
+                    turn_result = await report_turn(
+                        session_id, config["voila_api_url"], "agent", response,
+                        http_client=agent.http_client
+                    )
+
+                    # Check if session has ended
+                    if turn_result.get("status") == "ended":
+                        print("[ResponderAgent] Session ended by API, stopping")
+                        break
 
                     # Report agent turn telemetry
                     llm_start_ms = (llm_start_ts - session_start) * 1000
