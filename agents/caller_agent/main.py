@@ -465,7 +465,14 @@ async def run_caller_agent_in_room(
 
                 stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(audio_data, speech_sample_rate, config, http_client=agent.http_client)
+                # Build context from recent conversation for better STT accuracy
+                stt_context = " ".join(
+                    t["content"] for t in agent.conversation_history[-3:]
+                ) if agent.conversation_history else ""
+                agent_text = await transcribe_audio(
+                    audio_data, speech_sample_rate, config,
+                    http_client=agent.http_client, context=stt_context,
+                )
                 stt_end_ts = time.time()
                 agent.latency_tracker.mark("stt_complete")
 
@@ -615,7 +622,13 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
         print("[CallerAgent] Disconnected from room")
 
 
-async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, http_client: httpx.AsyncClient | None = None) -> str:
+async def transcribe_audio(
+    audio_data: bytes,
+    sample_rate: int,
+    config: Config,
+    http_client: httpx.AsyncClient | None = None,
+    context: str = "",
+) -> str:
     """
     Transcribe audio data using Freya STT (fal.ai).
 
@@ -624,6 +637,7 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
         sample_rate: Sample rate of the audio data
         config: Configuration with API keys
         http_client: Optional shared HTTP client
+        context: Previous conversation text for Whisper prompt context
 
     Returns:
         Transcribed text
@@ -632,25 +646,25 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
         return ""
 
     try:
-        pcm_data = audio_data
-
-        # Downsample to 16kHz for Whisper (trained on 16kHz audio)
-        if sample_rate != 16000:
-            from scipy.signal import resample as scipy_resample
-            samples_arr = np.frombuffer(pcm_data, dtype=np.int16)
-            target_len = int(len(samples_arr) * 16000 / sample_rate)
-            pcm_data = scipy_resample(samples_arr.astype(np.float64), target_len).astype(np.int16).tobytes()
-            sample_rate = 16000
-
-        # Convert to WAV format
+        # Send audio at native sample rate — Whisper handles resampling internally.
+        # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)  # 16-bit
             wav_file.setframerate(sample_rate)
-            wav_file.writeframes(pcm_data)
+            wav_file.writeframes(audio_data)
 
         wav_data = wav_buffer.getvalue()
+
+        # Build STT request params
+        stt_params = {
+            "model": "whisper-trt",
+            "language": "tr",
+            "response_format": "json",
+        }
+        if context:
+            stt_params["prompt"] = context
 
         # Send to Freya STT
         client = http_client or httpx.AsyncClient(timeout=30.0)
@@ -661,11 +675,7 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
                     "Authorization": f"Key {config.fal_api_key}",
                 },
                 files={"file": ("audio.wav", wav_data, "audio/wav")},
-                data={
-                    "model": "whisper-trt",
-                    "language": "tr",
-                    "response_format": "json",
-                },
+                data=stt_params,
                 timeout=30.0,
             )
             response.raise_for_status()

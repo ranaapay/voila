@@ -80,18 +80,11 @@ class ResponderAgent:
         self.turn_count = 0
         self.max_turns = 20
 
-    async def transcribe(self, audio_data: bytes, sample_rate: int = 48000) -> str:
+    async def transcribe(self, audio_data: bytes, sample_rate: int = 48000, context: str = "") -> str:
         """Transcribe audio using Freya STT (fal.ai)."""
         try:
-            # Downsample to 16kHz for Whisper (trained on 16kHz audio)
-            if sample_rate != 16000:
-                from scipy.signal import resample as scipy_resample
-                samples_arr = np.frombuffer(audio_data, dtype=np.int16)
-                target_len = int(len(samples_arr) * 16000 / sample_rate)
-                audio_data = scipy_resample(samples_arr.astype(np.float64), target_len).astype(np.int16).tobytes()
-                sample_rate = 16000
-
-            # Create WAV file in memory
+            # Send audio at native sample rate — Whisper handles resampling internally.
+            # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
             wav_buffer = io.BytesIO()
             with wave.open(wav_buffer, "wb") as wav_file:
                 wav_file.setnchannels(1)
@@ -101,17 +94,21 @@ class ResponderAgent:
 
             wav_bytes = wav_buffer.getvalue()
 
+            stt_params = {
+                "model": "whisper-trt",
+                "language": "tr",
+                "response_format": "json",
+            }
+            if context:
+                stt_params["prompt"] = context
+
             response = await self.http_client.post(
                 "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
                 headers={
                     "Authorization": f"Key {self.config['fal_api_key']}",
                 },
                 files={"file": ("audio.wav", wav_bytes, "audio/wav")},
-                data={
-                    "model": "whisper-trt",
-                    "language": "tr",
-                    "response_format": "json",
-                },
+                data=stt_params,
                 timeout=30.0,
             )
             response.raise_for_status()
@@ -448,7 +445,12 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] Transcribing {len(combined)} bytes at {speech_sample_rate}Hz")
 
                 stt_start_ts = time.time()
-                caller_text = await agent.transcribe(combined, speech_sample_rate)
+                # Build context from recent conversation for better STT accuracy
+                stt_context = " ".join(
+                    m["content"] for m in agent.conversation_history[-3:]
+                    if m["role"] != "system"
+                ) if len(agent.conversation_history) > 1 else ""
+                caller_text = await agent.transcribe(combined, speech_sample_rate, context=stt_context)
                 stt_end_ts = time.time()
                 print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
