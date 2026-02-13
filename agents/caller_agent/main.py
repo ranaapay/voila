@@ -475,8 +475,13 @@ async def run_caller_agent_in_room(
 
     print("[CallerAgent] Starting conversation...")
 
+    # Event to mute VAD while speaking (prevents overlap from TTS gaps)
+    listening_enabled = asyncio.Event()
+    listening_enabled.set()
+
     # Play pre-synthesized initial message (or synthesize now if not ready)
     if scenario.initial_message:
+        listening_enabled.clear()  # Mute VAD while speaking initial message
         print(f"[CallerAgent] Speaking: {scenario.initial_message}")
         # Wait for pre-synthesis to complete
         await pre_synth_task
@@ -499,6 +504,8 @@ async def run_caller_agent_in_room(
         else:
             await speak(agent, audio_source, scenario.initial_message)
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
+        await asyncio.sleep(0.5)  # Cooldown after initial message
+        listening_enabled.set()
 
     # Set up audio stream
     audio_stream = rtc.AudioStream(agent_audio_track)
@@ -532,10 +539,11 @@ async def run_caller_agent_in_room(
     async def feed_vad():
         try:
             async for frame_event in audio_stream:
-                frame = frame_event.frame
-                vad_stream.push_frame(frame)
                 if shutdown_event.is_set():
                     break
+                # Only feed VAD when not speaking (prevents overlap from TTS gaps)
+                if listening_enabled.is_set():
+                    vad_stream.push_frame(frame_event.frame)
         except Exception as e:
             print(f"[CallerAgent] Audio stream ended: {e}")
         finally:
@@ -654,12 +662,15 @@ async def run_caller_agent_in_room(
                         break
 
                     # Generate and speak response (streaming LLM + sentence-level TTS)
+                    listening_enabled.clear()  # Mute VAD while speaking
                     llm_start_ts = time.time()
                     response = await stream_response_and_speak(agent, audio_source, agent_text)
                     tts_end_ts = time.time()
                     llm_end_ts = tts_end_ts  # Combined timing
                     print(f"[CallerAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
+                    await asyncio.sleep(0.5)  # Cooldown before re-listening
+                    listening_enabled.set()  # Re-enable VAD
 
                     # Check for conversation end marker in streamed response
                     if agent.conv_manager.check_end_marker(response):
@@ -875,8 +886,20 @@ async def correct_stt_with_llm(
     if not raw_text or len(raw_text) < 5:
         return raw_text
 
+    messages = [
+        {
+            "role": "system",
+            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+        },
+        {
+            "role": "user",
+            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+        },
+    ]
+
+    client = http_client or httpx.AsyncClient(timeout=10.0)
     try:
-        client = http_client or httpx.AsyncClient(timeout=10.0)
+        # Try Groq first
         try:
             response = await client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
@@ -886,16 +909,7 @@ async def correct_stt_with_llm(
                 },
                 json={
                     "model": config.stt_correction_model,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
-                        },
-                        {
-                            "role": "user",
-                            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
-                        },
-                    ],
+                    "messages": messages,
                     "max_tokens": 200,
                     "temperature": 0.1,
                 },
@@ -909,11 +923,37 @@ async def correct_stt_with_llm(
                     if corrected != raw_text:
                         print(f"[CallerAgent] STT corrected: '{raw_text}' → '{corrected}'")
                     return corrected
-        finally:
-            if not http_client:
-                await client.aclose()
-    except Exception as e:
-        print(f"[CallerAgent] STT correction failed, using raw: {e}")
+        except Exception as groq_err:
+            # Groq failed, try OpenAI fallback
+            print(f"[CallerAgent] Groq STT correction failed, trying OpenAI fallback")
+            try:
+                response = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {config.openai_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": "gpt-4o-mini",
+                        "messages": messages,
+                        "max_tokens": 200,
+                        "temperature": 0.1,
+                    },
+                    timeout=10.0,
+                )
+                response.raise_for_status()
+                result = response.json()
+                if "choices" in result and result["choices"]:
+                    corrected = result["choices"][0].get("message", {}).get("content", "").strip()
+                    if corrected and len(corrected) > 3:
+                        if corrected != raw_text:
+                            print(f"[CallerAgent] STT corrected (OpenAI): '{raw_text}' → '{corrected}'")
+                        return corrected
+            except Exception as openai_err:
+                print(f"[CallerAgent] STT correction failed (both Groq and OpenAI), using raw: {openai_err}")
+    finally:
+        if not http_client:
+            await client.aclose()
 
     return raw_text
 

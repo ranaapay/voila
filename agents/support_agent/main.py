@@ -226,6 +226,18 @@ class ResponderAgent:
         if not raw_text or len(raw_text) < 5:
             return raw_text
 
+        correction_messages = [
+            {
+                "role": "system",
+                "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+            },
+            {
+                "role": "user",
+                "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+            },
+        ]
+
+        # Try Groq first
         try:
             response = await self.http_client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
@@ -235,16 +247,7 @@ class ResponderAgent:
                 },
                 json={
                     "model": self.config.get("stt_correction_model", "llama-3.1-8b-instant"),
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
-                        },
-                        {
-                            "role": "user",
-                            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
-                        },
-                    ],
+                    "messages": correction_messages,
                     "max_tokens": 200,
                     "temperature": 0.1,
                 },
@@ -259,7 +262,33 @@ class ResponderAgent:
                         print(f"[ResponderAgent] STT corrected: '{raw_text}' → '{corrected}'")
                     return corrected
         except Exception as e:
-            print(f"[ResponderAgent] STT correction failed, using raw: {e}")
+            print(f"[ResponderAgent] Groq STT correction failed, trying OpenAI fallback")
+            # Fallback to OpenAI
+            try:
+                response = await self.http_client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {self.config['openai_api_key']}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": "gpt-4o-mini",
+                        "messages": correction_messages,
+                        "max_tokens": 200,
+                        "temperature": 0.1,
+                    },
+                    timeout=10.0,
+                )
+                response.raise_for_status()
+                result = response.json()
+                if "choices" in result and result["choices"]:
+                    corrected = result["choices"][0].get("message", {}).get("content", "").strip()
+                    if corrected and len(corrected) > 3:
+                        if corrected != raw_text:
+                            print(f"[ResponderAgent] STT corrected (OpenAI): '{raw_text}' → '{corrected}'")
+                        return corrected
+            except Exception as e2:
+                print(f"[ResponderAgent] OpenAI STT correction also failed, using raw: {e2}")
 
         return raw_text
 
@@ -554,6 +583,17 @@ async def run_responder_agent_in_room(
         except Exception as e:
             print(f"[ResponderAgent] Warning: Could not send ready signal: {e}")
 
+    # Pre-warm TTS endpoint (Freya cold start takes 6s)
+    async def warmup_tts():
+        try:
+            async for _ in agent.tts.stream("Merhaba"):
+                pass
+            print("[ResponderAgent] TTS warmed up")
+        except Exception as e:
+            print(f"[ResponderAgent] TTS warmup failed: {e}")
+
+    warmup_task = asyncio.create_task(warmup_tts())
+
     # Initialize Silero VAD
     print("[ResponderAgent] Loading Silero VAD...")
     vad = silero.VAD.load(
@@ -568,14 +608,18 @@ async def run_responder_agent_in_room(
     # Initialize turn manager
     turn_manager = TurnManager(role="responder", post_silence_wait_ms=0)
 
+    # Listening gate: cleared while agent is speaking to prevent VAD overlap
+    listening_enabled = asyncio.Event()
+    listening_enabled.set()
+
     # Background task: feed audio frames from LiveKit to VAD
     async def feed_vad():
         try:
             async for frame_event in audio_stream:
-                frame = frame_event.frame
-                vad_stream.push_frame(frame)
                 if shutdown_event.is_set():
                     break
+                if listening_enabled.is_set():
+                    vad_stream.push_frame(frame_event.frame)
         except Exception as e:
             print(f"[ResponderAgent] Audio stream ended: {e}")
         finally:
@@ -677,12 +721,15 @@ async def run_responder_agent_in_room(
                     llm_start_ts = time.time()
                     tts_start_ts = llm_start_ts
                     first_tts_chunk = True  # Will be set by timing below
+                    listening_enabled.clear()  # Mute VAD while speaking
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
                     tts_end_ts = time.time()
                     llm_end_ts = tts_end_ts
                     tts_first_chunk_ts = llm_start_ts  # Approximate
                     print(f"[ResponderAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
+                    await asyncio.sleep(0.5)  # Cooldown before re-listening
+                    listening_enabled.set()  # Re-enable VAD
 
                     # Report agent turn telemetry
                     llm_start_ms = (llm_start_ts - session_start) * 1000
