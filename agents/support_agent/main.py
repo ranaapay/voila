@@ -23,6 +23,7 @@ import os
 import re
 import sys
 import time
+import uuid
 import wave
 import io
 from typing import Optional
@@ -85,6 +86,7 @@ class ResponderAgent:
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000, context: str = "") -> str:
         """Transcribe audio using Freya STT (fal.ai)."""
         try:
+            prep_start = time.time()
             # Send audio at native sample rate — Whisper handles resampling internally.
             # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
             wav_buffer = io.BytesIO()
@@ -95,6 +97,8 @@ class ResponderAgent:
                 wav_file.writeframes(audio_data)
 
             wav_bytes = wav_buffer.getvalue()
+            prep_ms = (time.time() - prep_start) * 1000
+            print(f"[Latency/STT] Audio prep: {prep_ms:.0f}ms | Size: {len(wav_bytes)} bytes")
 
             stt_params = {
                 "model": "whisper-trt",
@@ -104,6 +108,8 @@ class ResponderAgent:
             if context:
                 stt_params["prompt"] = context
 
+            network_start = time.time()
+            print(f"[Latency/STT] Sending request to Freya STT...")
             response = await self.http_client.post(
                 "https://fal.run/freya-mypsdi253hbk/freya-stt/audio/transcriptions",
                 headers={
@@ -113,6 +119,9 @@ class ResponderAgent:
                 data=stt_params,
                 timeout=30.0,
             )
+            network_ms = (time.time() - network_start) * 1000
+            print(f"[Latency/STT] Network request: {network_ms:.0f}ms")
+
             response.raise_for_status()
             result = response.json()
 
@@ -137,6 +146,8 @@ class ResponderAgent:
 
         llm_model = self.config.get("llm_model", "gpt-4o")
 
+        network_start = time.time()
+        print(f"[Latency/LLM] Sending request to {llm_model}...")
         response = await self.http_client.post(
             "https://api.openai.com/v1/chat/completions",
             headers={
@@ -150,6 +161,9 @@ class ResponderAgent:
                 "temperature": 0.7,
             },
         )
+        network_ms = (time.time() - network_start) * 1000
+        print(f"[Latency/LLM] Response received: {network_ms:.0f}ms")
+
         response.raise_for_status()
         result = response.json()
 
@@ -178,7 +192,12 @@ class ResponderAgent:
 
         llm_model = self.config.get("llm_model", "gpt-4o")
 
+        stream_start = time.time()
+        first_token_time = None
+        token_count = 0
         full_response = ""
+
+        print(f"[Latency/LLM] Starting stream to {llm_model}...")
         async with self.http_client.stream(
             "POST",
             "https://api.openai.com/v1/chat/completions",
@@ -205,10 +224,18 @@ class ResponderAgent:
                     chunk = json.loads(payload)
                     token = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
                     if token:
+                        if first_token_time is None:
+                            first_token_time = time.time()
+                            ttft_ms = (first_token_time - stream_start) * 1000
+                            print(f"[Latency/LLM] First token: {ttft_ms:.0f}ms")
+                        token_count += 1
                         full_response += token
                         yield token
                 except Exception:
                     continue
+
+        total_ms = (time.time() - stream_start) * 1000
+        print(f"[Latency/LLM] Stream complete: {total_ms:.0f}ms | Tokens: {token_count}")
 
         self.conversation_history.append({"role": "assistant", "content": full_response})
 
@@ -222,8 +249,23 @@ class ResponderAgent:
             yield chunk
 
     async def correct_stt(self, raw_text: str, context: str) -> str:
-        """Use LLM to fix garbled Turkish STT output with few-shot examples."""
+        """Use LLM to fix garbled Turkish STT output with few-shot examples.
+
+        Conditional correction: Only runs when STT output appears garbled.
+        """
         if not raw_text or len(raw_text) < 5:
+            return raw_text
+
+        # Skip correction for very short text (usually clean)
+        if len(raw_text) < 15:
+            print(f"[ResponderAgent] STT correction skipped: text too short ({len(raw_text)} chars)")
+            return raw_text
+
+        # Skip if text already looks clean (proper punctuation, capitalization)
+        has_punctuation = any(c in raw_text for c in '.!?,;:')
+        starts_with_capital = raw_text and raw_text[0].isupper()
+        if has_punctuation and starts_with_capital:
+            print(f"[ResponderAgent] STT correction skipped: text looks clean")
             return raw_text
 
         # Few-shot prompt: shows the model EXACTLY what format to follow
@@ -393,15 +435,10 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
         async for token in agent.stream_llm_response(caller_message):
             full_response += token
             sentence_buf += token
-            # Split on sentence boundaries, or clause boundaries when buffer is long
+            # Split on sentence boundaries only
             should_split = re.search(r'[.!?]\s', sentence_buf)
-            if not should_split and len(sentence_buf) > 25:
-                should_split = re.search(r'[,;:]\s', sentence_buf)
             if should_split:
-                if re.search(r'[.!?]\s', sentence_buf):
-                    match = list(re.finditer(r'[.!?]\s', sentence_buf))
-                else:
-                    match = list(re.finditer(r'[,;:]\s', sentence_buf))
+                match = list(re.finditer(r'[.!?]\s', sentence_buf))
                 if match:
                     last = match[-1]
                     sentence = sentence_buf[:last.end()].strip()
@@ -447,13 +484,38 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
 
 
 async def _speak_sentences(agent, queue):
-    """Consume sentences from queue and stream TTS audio for each."""
+    """Consume sentences from queue and stream TTS audio for each.
+
+    First sentence is sent immediately for low latency.
+    Remaining sentences are batched into single TTS call for continuous audio.
+    """
+    first_sentence = True
     while True:
         sentence = await queue.get()
         if sentence is None:
             break
-        async for chunk in agent.stream_speech(sentence):
-            yield chunk
+
+        if first_sentence:
+            # Send immediately for low time-to-first-audio
+            first_sentence = False
+            print(f"[TTS Batch] First sentence: {sentence[:30]}...")
+            async for chunk in agent.stream_speech(sentence):
+                yield chunk
+        else:
+            # Batch all available sentences from queue
+            batch = sentence
+            while not queue.empty():
+                next_item = queue.get_nowait()
+                if next_item is None:
+                    if batch.strip():
+                        print(f"[TTS Batch] Final batch: {batch[:50]}...")
+                        async for chunk in agent.stream_speech(batch):
+                            yield chunk
+                    return
+                batch += " " + next_item
+            print(f"[TTS Batch] Batched remainder: {batch[:50]}...")
+            async for chunk in agent.stream_speech(batch):
+                yield chunk
 
 
 def get_config() -> dict:
@@ -518,10 +580,23 @@ async def run_responder_agent_in_room(
     other_speaking = asyncio.Event()  # Set when caller is NOT speaking (i.e., our turn)
     other_speaking.set()  # Initially, caller hasn't started
 
+    # Message deduplication: track processed message IDs
+    processed_messages = set()
+
     @room.on("data_received")
     def on_data_received(data: rtc.DataPacket):
         try:
             message = data.data.decode("utf-8") if isinstance(data.data, bytes) else str(data.data)
+
+            # Handle messages with IDs (format: "MESSAGE_TYPE:message_id")
+            if ":" in message and not message.startswith("SHUTDOWN"):  # SHUTDOWN might have : in reason
+                msg_type, msg_id = message.split(":", 1)
+                if msg_id in processed_messages:
+                    print(f"[ResponderAgent] Ignoring duplicate message: {msg_type}:{msg_id[:8]}...")
+                    return
+                processed_messages.add(msg_id)
+                message = msg_type  # Use just the type for the rest of the logic
+
             if "SHUTDOWN" in message:
                 print("[ResponderAgent] Received SHUTDOWN signal, shutting down...")
                 shutdown_event.set()
@@ -589,8 +664,9 @@ async def run_responder_agent_in_room(
     if send_ready_signal:
         await asyncio.sleep(0.1)
         try:
-            await room.local_participant.publish_data(b"RESPONDER_READY")
-            print("[ResponderAgent] Sent READY signal")
+            ready_msg_id = str(uuid.uuid4())
+            await room.local_participant.publish_data(f"RESPONDER_READY:{ready_msg_id}".encode())
+            print(f"[ResponderAgent] Sent READY signal (msg_id: {ready_msg_id[:8]}...)")
         except Exception as e:
             print(f"[ResponderAgent] Warning: Could not send ready signal: {e}")
 
@@ -618,6 +694,11 @@ async def run_responder_agent_in_room(
 
     # Initialize turn manager
     turn_manager = TurnManager(role="responder", post_silence_wait_ms=0)
+
+    # Ensure TTS warmup completes before conversation starts
+    print("[ResponderAgent] Waiting for TTS warmup to complete...")
+    await warmup_task
+    print("[ResponderAgent] TTS warmup complete, ready to start conversation")
 
     # Listening gate: cleared while agent is speaking to prevent VAD overlap
     listening_enabled = asyncio.Event()
@@ -659,7 +740,8 @@ async def run_responder_agent_in_room(
             elif vad_event.type == VADEventType.END_OF_SPEECH:
                 speech_duration = vad_event.speech_duration
                 vad_end_ts = time.time()
-                print(f"[ResponderAgent] VAD: Speech ended ({speech_duration:.1f}s)")
+                vad_duration_ms = (vad_end_ts - vad_start_ts) * 1000 if vad_start_ts > 0 else 0
+                print(f"[ResponderAgent] VAD: Speech ended ({speech_duration:.1f}s, processing: {vad_duration_ms:.0f}ms)")
                 turn_manager.on_other_speech_end()
 
                 # Wait for caller to finish speaking (prevents overlap)
@@ -684,6 +766,7 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] Transcribing {len(combined)} bytes at {speech_sample_rate}Hz")
 
                 stt_start_ts = time.time()
+                print(f"[Latency/STT] Starting transcription...")
                 # Build context from recent conversation for better STT accuracy
                 if len(agent.conversation_history) > 1:
                     stt_context = " ".join(
@@ -695,7 +778,8 @@ async def run_responder_agent_in_room(
                     stt_context = scenario_context
                 caller_text = await agent.transcribe(combined, speech_sample_rate, context=stt_context)
                 stt_end_ts = time.time()
-                print(f"[ResponderAgent] Transcription result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
+                stt_total_ms = (stt_end_ts - stt_start_ts) * 1000
+                print(f"[Latency/STT] Complete: {stt_total_ms:.0f}ms | Result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                 if caller_text:
                     # Run STT correction (few-shot Groq 70B)
@@ -719,21 +803,27 @@ async def run_responder_agent_in_room(
                     tts_start_ts = llm_start_ts
                     first_tts_chunk = True  # Will be set by timing below
                     listening_enabled.clear()  # Mute VAD while speaking
+
+                    print(f"[Latency] === Turn Response Pipeline Starting ===")
                     try:
                         await room.local_participant.publish_data(b"RESPONDER_SPEAKING")
                     except Exception:
                         pass
+
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
+
                     tts_end_ts = time.time()
                     llm_end_ts = tts_end_ts
                     tts_first_chunk_ts = llm_start_ts  # Approximate
+                    total_response_ms = (tts_end_ts - llm_start_ts) * 1000
+                    print(f"[Latency] === Response Complete: {total_response_ms:.0f}ms ===")
                     print(f"[ResponderAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
                     try:
                         await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(1.0)  # Cooldown before re-listening
+                    await asyncio.sleep(0.5)  # Cooldown before re-listening (reduced from 1.0s)
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "agent" turn (not garbled STT)

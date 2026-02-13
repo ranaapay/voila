@@ -13,6 +13,7 @@ import base64
 import io
 import json
 import os
+import time
 from typing import AsyncGenerator, Optional
 
 import fal_client
@@ -186,6 +187,8 @@ class FalAITTS:
                 "Content-Type": "application/json",
             }
 
+            stream_start = time.time()
+            first_chunk_time = None
             print(f"[TTS] Streaming POST to {api_url}")
             async with self.http_client.stream(
                 "POST",
@@ -222,6 +225,10 @@ class FalAITTS:
                                             self.last_sample_rate = int(event_data["sample_rate"])
                                         if "audio" in event_data:
                                             audio_bytes = base64.b64decode(event_data["audio"])
+                                            if first_chunk_time is None:
+                                                first_chunk_time = time.time()
+                                                ttfc_ms = (first_chunk_time - stream_start) * 1000
+                                                print(f"[Latency/TTS] First audio chunk from API: {ttfc_ms:.0f}ms")
                                             chunk_count += 1
                                             total_bytes += len(audio_bytes)
                                             yield audio_bytes
@@ -246,7 +253,8 @@ class FalAITTS:
 
                     if chunk_count == 0:
                         raise Exception("No audio data in SSE response")
-                    print(f"[TTS] Streamed {chunk_count} chunks, total {total_bytes} bytes, sample_rate={self.last_sample_rate}")
+                    total_ms = (time.time() - stream_start) * 1000
+                    print(f"[TTS] Streamed {chunk_count} chunks, total {total_bytes} bytes, sample_rate={self.last_sample_rate}, duration={total_ms:.0f}ms")
                 else:
                     # Regular JSON response (non-streaming fallback)
                     await response.aread()
