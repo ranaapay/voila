@@ -120,7 +120,57 @@ The repetition happens because STT garbles the answer → agent doesn't register
 
 *Total includes waiting for other agent to finish speaking + VAD detection time + cooldowns
 
-### 6. Fixed Cooldown Creates Race Conditions (P0 — Architecture)
+### 6. STT Correction Adds Latency on Every Turn (P1 — Performance)
+
+**Problem**: Gemini 2.0 Flash STT correction runs on EVERY turn, adding ~0.5s to the pipeline, even when Freya STT produces clean output.
+
+**Evidence from logs**:
+```
+Turn 3 (short, clean input):
+  Raw STT:    "Tabii bekliyorum. Teşekkürler"
+  Gemini:     "Tabii, bekliyorum. Teşekkürler."
+  Time spent: ~500ms for adding a comma and period
+
+Turn 2 (garbled input):
+  Raw STT:    "merhaba 15 yirmi temmuz ayiden arasında meraklama istiyoruz oğlanmış işiyiz"
+  Gemini:     "Merhaba, 15-20 Temmuz tarihleri arasında konaklamak istiyoruz. Öğrenciyiz."
+  Time spent: ~500ms — and hallucinated wrong correction anyway
+```
+
+**Impact**:
+- 0.5s added to every turn regardless of STT quality
+- For clean STT output (short sentences like "Tabii, bekliyorum"), correction is wasteful
+- For severely garbled STT, correction HALLUCINATES — making things worse, not better
+- Over a 10-turn conversation: 5s of wasted latency
+
+**Key insight**: If batched TTS (Fix 1) improves audio quality, Freya STT should produce cleaner output. At that point, the correction step becomes mostly unnecessary overhead.
+
+**Solution**: Make STT correction conditional (see Fix 7)
+
+### 7. Fix 5 Pseudocode Won't Work (Technical Note)
+
+**Issue with proposed Fix 5 (Event-Driven Cooldown)**:
+
+1. `remote_track.is_silent(duration_ms=500)` is **not a real LiveKit Python SDK method**. Silence detection would need Silero VAD events or manual audio frame energy monitoring.
+
+2. `await` inside `@room.on("data_received")` callback won't work — LiveKit event handlers are synchronous. Must use `asyncio.Event`:
+```python
+# CORRECT pattern:
+turn_done_received = asyncio.Event()
+
+@room.on("data_received")
+def on_data_received(data: rtc.DataPacket):
+    if "TURN_DONE" in message:
+        turn_done_received.set()  # Signal, don't await
+
+# In conversation loop (async context):
+await turn_done_received.wait()
+# Already have VAD for silence detection — reuse it
+```
+
+3. **Simpler alternative**: Delay `TURN_DONE` by 300ms after last audio frame (sender-side fix) instead of building receiver-side silence detection. The sender knows exactly when audio finishes locally.
+
+### 8. Fixed Cooldown Creates Race Conditions (P0 — Architecture)
 
 **Problem**: Both agents use `await asyncio.sleep(1.0)` after speaking before re-enabling VAD. This is a **fixed delay workaround** for audio propagation, not proper event-driven coordination.
 
@@ -138,7 +188,7 @@ The repetition happens because STT garbles the answer → agent doesn't register
 
 **Proper solution**: Receiver should detect audio completion, not rely on sender's fixed delay (see Fix 5)
 
-### 7. No Message Deduplication (P1 — Reliability)
+### 9. No Message Deduplication (P1 — Reliability)
 
 **Problem**: Initial message and turn signals have no sequence numbers or deduplication logic.
 
@@ -151,7 +201,7 @@ The repetition happens because STT garbles the answer → agent doesn't register
 
 **Proper solution**: Add message IDs and idempotency (see Fix 4)
 
-### 8. Caller TTS Not Pre-Warmed (P2 — Inconsistency)
+### 10. Caller TTS Not Pre-Warmed (P2 — Inconsistency)
 
 **Current**: Support agent has explicit TTS warmup. Caller relies on initial message pre-synthesis (which may complete before handshake, wasting the warmup effect).
 
@@ -362,6 +412,34 @@ await warmup_task  # Ensure warm before conversation
 
 **Expected result**: Consistent TTS latency for both agents across all turns.
 
+### Fix 7: Conditional STT Correction (P1 — Latency)
+
+**Problem**: Gemini STT correction runs on every turn (~0.5s overhead), even when input is clean. For severely garbled input, it hallucainates wrong corrections anyway.
+
+**Solution**: Only run correction when needed. Two heuristics:
+
+```python
+async def maybe_correct_stt(raw_text: str, context: str, config, http_client) -> str:
+    """Only correct STT when it's likely to help."""
+
+    # Skip correction for very short text (usually clean)
+    if len(raw_text) < 15:
+        return raw_text
+
+    # Skip if text already looks clean (proper punctuation, capitalization)
+    has_punctuation = any(c in raw_text for c in '.!?,;:')
+    starts_with_capital = raw_text[0].isupper()
+    if has_punctuation and starts_with_capital:
+        return raw_text
+
+    # Run correction for messy STT output
+    return await correct_stt_with_llm(raw_text, context, config, http_client)
+```
+
+**When to implement**: After Fix 1 (batched TTS) is deployed and we can measure the new STT quality. If Freya STT produces cleaner output with continuous audio, this saves 0.5s per turn on most turns.
+
+**Files**: `agents/caller_agent/main.py` (STT correction call site), `agents/support_agent/main.py` (STT correction call site)
+
 ---
 
 ## Expected Improvements
@@ -378,6 +456,7 @@ await warmup_task  # Ensure warm before conversation
 | **Duplicate message handling** | **Unprotected** | **Deduplication via message IDs** |
 | **Race conditions** | **Fixed sleep masks timing issues** | **Event-driven coordination** |
 | **Caller TTS consistency** | **May hit cold start** | **Pre-warmed like support agent** |
+| **STT correction overhead** | **0.5s every turn** | **0s most turns (conditional)** |
 
 ---
 
@@ -399,7 +478,7 @@ This analysis identified **two categories** of issues:
 ### Category 1: Audio Quality (P0 — User-Facing)
 **Symptoms**: Fragmented speech, transcript doesn't match audio, STT garbling, repetition
 **Root cause**: Sentence-level TTS creates gaps between chunks
-**Fixes**: 1-3 (batched TTS, no comma split, warmup)
+**Fixes**: 1-3, 7 (batched TTS, no comma split, warmup, conditional STT correction)
 **Impact**: Directly visible to users, affects conversation success rate
 
 ### Category 2: Architecture (P0-P2 — Reliability)
@@ -451,15 +530,18 @@ This analysis identified **two categories** of issues:
 | | **Fix 4**: Add message ID to initial message send | P1 |
 | | **Fix 5**: Replace `asyncio.sleep(1.0)` with event-driven or reduce to 0.5s (~line 450) | P0 |
 | | **Fix 6**: Add explicit TTS warmup task (~line 550) | P2 |
+| | **Fix 7**: Conditional STT correction in conversation loop (~line 640) | P1 |
 | `agents/support_agent/main.py` | **Fix 1**: Batch TTS in `stream_response_and_speak()` + `_speak_sentences()` (~line 350-450) | P0 |
 | | **Fix 2**: Remove comma split (~line 397-399) | P0 |
 | | **Fix 3**: Await warmup task completion (~line 597) | P1 |
 | | **Fix 4**: Track processed message IDs in `on_data_received` (~line 485) | P1 |
 | | **Fix 5**: Replace `asyncio.sleep(1.0)` with event-driven or reduce to 0.5s (~line 550) | P0 |
+| | **Fix 7**: Conditional STT correction in `correct_stt()` (~line 224) | P1 |
 
 **Implementation order**:
 1. **Phase 1 (Audio Quality)**: Fixes 1-3 — Solve immediate audio fragmentation issue
-2. **Phase 2 (Architecture)**: Fixes 4-6 — Improve reliability and remove race conditions
+2. **Phase 1.5 (Latency)**: Fix 7 — Conditional STT correction (after measuring Fix 1 impact)
+3. **Phase 2 (Architecture)**: Fixes 4-6 — Improve reliability and remove race conditions
 
 ---
 
