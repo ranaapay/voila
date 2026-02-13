@@ -1,10 +1,5 @@
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { SectionHeading } from "@/components/hardware/section-heading";
 
 interface LatencyCardProps {
   avgMs: number;
@@ -13,10 +8,10 @@ interface LatencyCardProps {
   maxMs: number;
 }
 
-function getLatencyVariant(ms: number) {
-  if (ms < 1000) return "default";
-  if (ms < 2000) return "secondary";
-  return "destructive";
+function latencyColor(ms: number) {
+  if (ms < 1000) return "text-green-500";
+  if (ms < 2000) return "text-yellow-500";
+  return "text-red-500";
 }
 
 export function LatencyCard({ avgMs, p50Ms, p95Ms, maxMs }: LatencyCardProps) {
@@ -28,22 +23,18 @@ export function LatencyCard({ avgMs, p50Ms, p95Ms, maxMs }: LatencyCardProps) {
   ];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Response Latency</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-2 gap-4">
-          {metrics.map((metric) => (
-            <div key={metric.label} className="space-y-1">
-              <p className="text-xs text-muted-foreground">{metric.label}</p>
-              <Badge variant={getLatencyVariant(metric.value)}>
-                {Math.round(metric.value)}ms
-              </Badge>
-            </div>
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+    <div className="space-y-3">
+      <SectionHeading>Response Latency</SectionHeading>
+      <div className="grid grid-cols-2 gap-1.5">
+        {metrics.map((metric) => (
+          <div key={metric.label} className="lcd-strip">
+            <span className="lcd-strip-label">{metric.label}</span>
+            <span className={cn("font-semibold tabular-nums", latencyColor(metric.value))}>
+              {Math.round(metric.value)}ms
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
