@@ -1,13 +1,8 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Play } from "lucide-react";
+import { getRunLedStatus } from "@/lib/utils";
+import { RackModule, RackModuleHeader, RackModuleBody, RackModuleFooter, InfoRow } from "@/components/hardware/rack-module";
+import { LedIndicator } from "@/components/hardware/led-indicator";
+import { LcdStrip } from "@/components/hardware/lcd-strip";
 
 interface RunCardProps {
   run: {
@@ -24,41 +19,37 @@ interface RunCardProps {
 }
 
 export function RunCard({ run }: RunCardProps) {
-  const statusVariant =
-    run.status === "completed"
-      ? "default"
-      : run.status === "failed"
-        ? "destructive"
-        : "secondary";
-
   return (
     <Link href={`/runs/${run.id}`}>
-      <Card className="hover:border-primary/50 transition-colors cursor-pointer">
-        <CardHeader className="flex flex-row items-center gap-3">
-          <Play className="h-8 w-8 text-muted-foreground" />
-          <div className="flex-1">
-            <CardTitle className="text-lg">{run.name}</CardTitle>
-            {run.agentName && (
-              <CardDescription>Agent: {run.agentName}</CardDescription>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={statusVariant}>{run.status}</Badge>
-            <Badge variant="outline">
-              {run.completedConversations}/{run.totalConversations} convos
-            </Badge>
-            {run.aggregateScore !== null && (
-              <Badge
-                variant={run.aggregateScore >= 6 ? "default" : "destructive"}
-              >
-                Score: {run.aggregateScore.toFixed(1)}
-              </Badge>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      <RackModule className="cursor-pointer">
+        <RackModuleHeader>
+          <span className="text-[15px] font-semibold text-[#E0E0E0] tracking-[0.2px]">
+            {run.name}
+          </span>
+          <LedIndicator status={getRunLedStatus(run.status)} label={run.status} />
+        </RackModuleHeader>
+        <RackModuleBody>
+          {run.agentName && (
+            <InfoRow label="Agent" value={run.agentName} />
+          )}
+          {run.aggregateScore !== null && (
+            <InfoRow
+              label="Score"
+              value={
+                <span className={run.aggregateScore >= 6 ? "text-green-500" : "text-hw-red"}>
+                  {run.aggregateScore.toFixed(1)}
+                </span>
+              }
+            />
+          )}
+        </RackModuleBody>
+        <RackModuleFooter>
+          <LcdStrip
+            label="CONVOS"
+            value={`${String(run.completedConversations).padStart(2, "0")}/${String(run.totalConversations).padStart(2, "0")}`}
+          />
+        </RackModuleFooter>
+      </RackModule>
     </Link>
   );
 }

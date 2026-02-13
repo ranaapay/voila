@@ -1,13 +1,7 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { FlaskConical } from "lucide-react";
+import { RackModule, RackModuleHeader, RackModuleBody, InfoRow } from "@/components/hardware/rack-module";
+import { LedIndicator } from "@/components/hardware/led-indicator";
 
 interface ExperimentCardProps {
   experiment: {
@@ -22,31 +16,32 @@ interface ExperimentCardProps {
 export function ExperimentCard({ experiment }: ExperimentCardProps) {
   return (
     <Link href={`/experiments/${experiment.id}`}>
-      <Card className="hover:border-primary/50 transition-colors cursor-pointer">
-        <CardHeader className="flex flex-row items-center gap-3">
-          <FlaskConical className="h-8 w-8 text-muted-foreground" />
-          <div className="flex-1">
-            <CardTitle className="text-lg">{experiment.name}</CardTitle>
-            {experiment.description && (
-              <CardDescription className="line-clamp-2">
-                {experiment.description}
-              </CardDescription>
-            )}
+      <RackModule className="cursor-pointer">
+        <RackModuleHeader>
+          <div className="flex items-center gap-3">
+            <FlaskConical className="h-5 w-5 text-[#555]" />
+            <span className="text-[15px] font-semibold text-[#E0E0E0] tracking-[0.2px]">
+              {experiment.name}
+            </span>
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="outline">
-              {experiment.runCount} {experiment.runCount === 1 ? "run" : "runs"}
-            </Badge>
-            {experiment.createdAt && (
-              <Badge variant="secondary">
-                {new Date(experiment.createdAt).toLocaleDateString()}
-              </Badge>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+          <LedIndicator status="active" />
+        </RackModuleHeader>
+        <RackModuleBody>
+          {experiment.description && (
+            <p className="text-[11px] text-[#666] line-clamp-2 mb-1">{experiment.description}</p>
+          )}
+          <InfoRow
+            label="Runs"
+            value={`${experiment.runCount} ${experiment.runCount === 1 ? "run" : "runs"}`}
+          />
+          {experiment.createdAt && (
+            <InfoRow
+              label="Created"
+              value={new Date(experiment.createdAt).toLocaleDateString()}
+            />
+          )}
+        </RackModuleBody>
+      </RackModule>
     </Link>
   );
 }

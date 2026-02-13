@@ -89,7 +89,7 @@ export default function UploadPage() {
         </Button>
       )}
 
-      <h1 className="text-3xl font-bold tracking-tight">
+      <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">
         {titles[stage].heading}
       </h1>
       <p className="mt-2 mb-6 text-muted-foreground">

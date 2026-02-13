@@ -49,7 +49,7 @@ export default async function ConversationDetailPage({
             Back to Run
           </Link>
         </div>
-        <h1 className="text-3xl font-bold tracking-tight">
+        <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">
           {conversation.scenario?.name ?? "Conversation"}
         </h1>
         <div className="mt-2 flex items-center gap-3">

@@ -1,8 +1,7 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Upload, FileJson } from "lucide-react";
 import { getAllConversations } from "./actions";
 import { UploadedConversationList } from "@/components/conversations/uploaded-conversation-list";
+import { HardwareButton } from "@/components/hardware/hardware-button";
 
 export default async function ConversationsPage({
   searchParams,
@@ -26,39 +25,35 @@ export default async function ConversationsPage({
     <div>
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Conversations</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Conversations</h1>
+          <p className="mt-2 text-[#666]">
             Uploaded and imported conversations with evaluation results.
           </p>
         </div>
         <div className="flex gap-2">
-          <Button asChild variant="outline">
-            <Link href="/conversations/import-livekit">
-              <FileJson className="mr-2 h-4 w-4" />
-              Import LiveKit
-            </Link>
-          </Button>
-          <Button asChild>
-            <Link href="/conversations/upload">
-              <Upload className="mr-2 h-4 w-4" />
-              Upload Audio
-            </Link>
-          </Button>
+          <HardwareButton href="/conversations/import-livekit">
+            <FileJson className="h-4 w-4" />
+            Import LiveKit
+          </HardwareButton>
+          <HardwareButton href="/conversations/upload">
+            <Upload className="h-4 w-4" />
+            Upload Audio
+          </HardwareButton>
         </div>
       </div>
 
       {conversations.length === 0 && !params.source && !params.passFail && !params.search ? (
-        <div className="mt-12 flex flex-col items-center justify-center rounded-lg border border-dashed p-12 text-center">
-          <p className="text-lg font-medium">No conversations yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="mt-12 glass-bezel text-center py-12">
+          <p className="text-[15px] font-medium text-[#A0A0A0]">No conversations yet</p>
+          <p className="mt-1 text-sm text-[#666]">
             Upload an audio recording or import conversations via the API.
           </p>
-          <Button asChild className="mt-4">
-            <Link href="/conversations/upload">
-              <Upload className="mr-2 h-4 w-4" />
+          <div className="mt-4 inline-block">
+            <HardwareButton href="/conversations/upload">
+              <Upload className="h-4 w-4" />
               Upload Audio
-            </Link>
-          </Button>
+            </HardwareButton>
+          </div>
         </div>
       ) : (
         <UploadedConversationList

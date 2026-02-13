@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ProAudio Tactile Recorder</title>
+    <style>
+        :root {
+            --bg-app: #121214;
+            --surface-main: #1d1d20;
+            
+            /* LCD Palette (Teal/Greenish) */
+            --lcd-bg: #6da39e; /* Base Teal */
+            --lcd-bg-dark: #588783; /* Gradient bottom */
+            --lcd-dim: #3a5250; /* Inactive elements */
+            --lcd-ink: #1a2222; /* Active Text */
+            --lcd-panel-dark: #1b2626; /* Dark areas inside LCD */
+            --lcd-panel-text: #6da39e; /* Text inside dark panels */
+
+            /* Indicators */
+            --accent-red: #d93025;
+            --accent-red-glow: rgba(217, 48, 37, 0.6);
+            
+            /* Physical Materials */
+            --highlight: rgba(255, 255, 255, 0.08);
+            --shadow-deep: rgba(0, 0, 0, 0.85);
+            --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+        }
+
+        * { box-sizing: border-box; user-select: none; -webkit-font-smoothing: antialiased; }
+
+        body {
+            margin: 0; background-color: var(--bg-app); color: #e1e1e6;
+            height: 100vh; display: flex; align-items: center; justify-content: center;
+            font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            overflow: hidden;
+        }
+
+        /* --- DEVICE CHASSIS --- */
+        .device-body {
+            position: relative;
+            width: 980px; height: 540px;
+            background-color: var(--surface-main);
+            border-radius: 32px;
+            box-shadow: 
+                0 50px 100px -20px rgba(0,0,0,0.9),
+                0 0 0 1px #050505,
+                inset 0 1px 0 var(--highlight);
+            display: grid;
+            grid-template-columns: 1.5fr 1fr;
+            padding: 45px; gap: 45px;
+        }
+        
+        /* Chassis Texture */
+        .device-body::after {
+            content: ''; position: absolute; inset: 0;
+            background-image: var(--grain);
+            mix-blend-mode: overlay; pointer-events: none; opacity: 0.5;
+            border-radius: 32px; z-index: 1;
+        }
+
+        /* --- SCREEN AREA --- */
+        .screen-column { z-index: 2; display: flex; flex-direction: column; height: 100%; gap: 20px; }
+
+        .glass-bezel {
+            flex: 1;
+            background: #09090b;
+            border-radius: 16px;
+            /* Inset Glass Look */
+            box-shadow: 
+                inset 0 4px 20px rgba(0,0,0,1),
+                inset 0 0 0 1px rgba(255,255,255,0.06),
+                0 1px 0 rgba(255,255,255,0.05);
+            padding: 30px;
+            display: flex; flex-direction: column;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* 1. TOP TIMER (OLED) */
+        .oled-timer {
+            font-variant-numeric: tabular-nums;
+            font-size: 72px; font-weight: 200; letter-spacing: -3px; color: #fff;
+            text-shadow: 0 0 20px rgba(255,255,255,0.1); line-height: 1;
+            text-align: center; margin-bottom: 25px;
+        }
+        .oled-timer span { font-size: 24px; color: #555; font-weight: 400; letter-spacing: 0; }
+
+        /* 2. THE GREEN LCD MODULE */
+        .lcd-panel {
+            background: radial-gradient(circle at center, var(--lcd-bg) 0%, var(--lcd-bg-dark) 100%);
+            border-radius: 8px;
+            padding: 14px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.15);
+            display: flex; flex-direction: column; justify-content: space-between;
+            height: 160px; position: relative;
+            color: var(--lcd-ink);
+            overflow: hidden;
+        }
+
+        /* THE LINED EFFECT (Scanlines) */
+        .lcd-panel::before {
+            content:''; position: absolute; inset: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                transparent 0px,
+                transparent 2px,
+                rgba(0,0,0,0.1) 3px
+            );
+            pointer-events: none; z-index: 1;
+        }
+
+        /* LCD Header */
+        .lcd-header { display: flex; justify-content: space-between; align-items: flex-start; z-index: 2; }
+        .badge-group { display: flex; gap: 6px; }
+
+        /* REC BADGE (The Red "Recording/Standby" Thing) */
+        .lcd-badge {
+            background: var(--lcd-panel-dark);
+            color: var(--lcd-panel-text);
+            border-radius: 4px; padding: 5px 10px;
+            font-size: 11px; font-weight: 800;
+            display: flex; align-items: center; gap: 6px;
+            transition: 0.2s;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+        }
+        .dot { width: 6px; height: 6px; background: var(--lcd-panel-text); border-radius: 50%; opacity: 0.4; }
+        
+        /* Active Recording State */
+        .lcd-badge.recording {
+            background: var(--accent-red);
+            color: white;
+            box-shadow: 0 0 10px var(--accent-red-glow);
+        }
+        .lcd-badge.recording .dot {
+            background: white; opacity: 1;
+            animation: blink 1s infinite;
+        }
+        @keyframes blink { 50% { opacity: 0.3; } }
+
+        /* LCD Time */
+        .lcd-main-time {
+            font-size: 46px; font-weight: 400; letter-spacing: -2px; z-index: 2;
+            font-family: 'Inter', sans-serif; margin-left: 4px;
+        }
+        .lcd-main-time span { font-size: 24px; color: var(--lcd-dim); letter-spacing: 0; margin-right: 8px; font-weight: 500;}
+
+        /* LCD Footer */
+        .lcd-footer {
+            background: var(--lcd-panel-dark); border-radius: 4px; padding: 6px 10px;
+            display: flex; justify-content: space-between; align-items: center; z-index: 2;
+        }
+        .lcd-specs { font-size: 11px; color: var(--lcd-panel-text); font-weight: 700; }
+        .lcd-switch {
+            width: 20px; height: 10px; border: 1px solid var(--lcd-panel-text); border-radius: 2px; position: relative;
+        }
+        .lcd-switch-fill { 
+            position: absolute; right: 2px; top: 2px; bottom: 2px; width: 8px; 
+            background: var(--lcd-panel-text); border-radius: 1px;
+        }
+
+        /* 3. WAVEFORM & PLAYHEAD */
+        .waveform-area {
+            flex: 1; position: relative;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            padding-bottom: 5px; margin-top: 20px;
+        }
+
+        .zero-line {
+            position: absolute; top: 40%; left: 0; right: 0; height: 1px;
+            background: rgba(255,255,255,0.1); z-index: 0;
+        }
+
+        /* The Red Playhead Line */
+        .playhead {
+            position: absolute; left: 50%; top: 0; bottom: 25px;
+            width: 2px; background: var(--accent-red);
+            box-shadow: 0 0 10px var(--accent-red);
+            z-index: 10;
+        }
+        .playhead::before, .playhead::after {
+            content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+            width: 6px; height: 6px; background: var(--accent-red); border-radius: 50%;
+        }
+        .playhead::before { top: -3px; } .playhead::after { bottom: -3px; }
+
+        .wave-strips {
+            height: 60px; width: 100%; display: flex; align-items: center; gap: 2px;
+            mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+            z-index: 1;
+        }
+        .bar { width: 3px; background: #555; border-radius: 2px; opacity: 0.5; transition: height 0.1s; }
+        .bar.active { background: #fff; opacity: 0.9; }
+
+        /* Time Ruler */
+        .ruler {
+            display: flex; justify-content: space-between; padding: 0 10%;
+            margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 5px;
+        }
+        .ruler span { font-size: 10px; color: #555; font-family: monospace; position: relative; }
+        .ruler span::before {
+            content:''; position: absolute; top: -10px; left: 50%; width: 1px; height: 4px; background: #333;
+        }
+
+        /* --- RIGHT CONTROLS --- */
+        .controls-column {
+            z-index: 2;
+            background: linear-gradient(135deg, rgba(255,255,255,0.02), transparent);
+            border-radius: 20px;
+            box-shadow: inset 0 0 30px rgba(0,0,0,0.4);
+            padding: 40px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 50px;
+        }
+
+        /* Physical Buttons */
+        .btn-row { display: flex; gap: 30px; }
+        .btn-group { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+        .lbl { font-size: 10px; font-weight: 800; color: #444; letter-spacing: 1px; }
+
+        .dish-well {
+            width: 80px; height: 80px; border-radius: 50%;
+            background: linear-gradient(180deg, #111, #222);
+            box-shadow: inset 0 6px 12px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.08);
+            display: flex; justify-content: center; align-items: center;
+        }
+        .hard-btn {
+            width: 56px; height: 56px; border-radius: 50%; border: none; cursor: pointer;
+            background: linear-gradient(145deg, #2a2a2d, #1d1d1f);
+            box-shadow: 0 5px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.12);
+            display: flex; justify-content: center; align-items: center;
+            transition: 0.05s;
+        }
+        .hard-btn:active { transform: scale(0.96); background: #161618; box-shadow: inset 0 2px 5px rgba(0,0,0,0.8); }
+
+        .stop-shape { width: 14px; height: 14px; background: #aaa; border-radius: 2px; box-shadow: 0 1px 1px #000; }
+        
+        .hard-btn.rec { background: radial-gradient(circle at 30% 30%, #3a1515, #180808); }
+        .led { width: 12px; height: 12px; background: #501010; border-radius: 50%; box-shadow: inset 0 1px 2px rgba(0,0,0,0.8); transition: 0.2s; }
+        .recording .led { background: #ff2222; box-shadow: 0 0 12px #ff2222; }
+
+        /* Jog Wheel */
+        .jog-bg {
+            width: 240px; height: 240px; border-radius: 50%;
+            background: radial-gradient(circle, #18181a 20%, #080809 100%);
+            box-shadow: inset 0 15px 40px rgba(0,0,0,0.95), 0 1px 0 rgba(255,255,255,0.05);
+            position: relative; display: flex; justify-content: center; align-items: center;
+        }
+        .jog-txt { position: absolute; font-size: 11px; font-weight: 800; color: #222; text-shadow: 0 1px 0 rgba(255,255,255,0.04); }
+        .jt { top: 40px; } .jb { bottom: 40px; }
+
+        .jog-wheel {
+            width: 150px; height: 150px; border-radius: 50%;
+            background: conic-gradient(from 180deg, #202022, #2d2d30, #202022);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.08);
+            position: relative; display: flex; justify-content: center; align-items: center; cursor: pointer;
+        }
+        .arr { position: absolute; fill: #444; width: 16px; filter: drop-shadow(0 1px 0 #000); }
+        .at { top: 14px; } .ab { bottom: 14px; } .al { left: 14px; } .ar { right: 14px; }
+
+        .play-housing {
+            width: 66px; height: 66px; border-radius: 50%;
+            background: linear-gradient(145deg, #2a2a2d, #1b1b1d);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.1);
+            display: flex; justify-content: center; align-items: center;
+            transition: 0.1s;
+        }
+        .play-housing:active { transform: scale(0.96); background: #111; }
+        .play-dish {
+            width: 38px; height: 38px; border-radius: 50%; background: #131315;
+            box-shadow: inset 0 3px 6px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.05);
+            display: flex; justify-content: center; align-items: center;
+        }
+        .tri { width: 0; height: 0; border: 7px solid transparent; border-left: 12px solid #ddd; margin-left: 4px; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.5)); }
+
+    </style>
+</head>
+<body>
+
+    <div class="device-body">
+        
+        <!-- SCREEN COLUMN -->
+        <div class="screen-column">
+            <div class="glass-bezel">
+                
+                <!-- OLED Section -->
+                <div class="oled-timer">
+                    00:00:00<span>.00</span>
+                </div>
+
+                <!-- Green LCD Module -->
+                <div class="lcd-panel">
+                    <div class="lcd-header">
+                        <div class="badge-group">
+                            <!-- RED STATUS BADGE -->
+                            <div class="lcd-badge" id="lcdStatus">
+                                <div class="dot"></div> REC
+                            </div>
+                            <div class="lcd-badge">3</div>
+                        </div>
+                        <div style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:6px;">
+                            3/10
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>
+                        </div>
+                    </div>
+
+                    <div class="lcd-main-time">
+                        1<span>h</span> 29<span>m</span> 35<span>s</span>
+                    </div>
+
+                    <div class="lcd-footer">
+                        <div class="lcd-specs">96.00 kHz • 24 bit</div>
+                        <div style="font-size:11px; font-weight:700; display:flex; align-items:center; gap:6px; color:var(--lcd-panel-text);">
+                            LIM <div class="lcd-switch"><div class="lcd-switch-fill"></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Waveform -->
+                <div class="waveform-area">
+                    <div class="zero-line"></div>
+                    <div class="playhead"></div>
+                    <div class="wave-strips" id="wave">
+                        <!-- Bars by JS -->
+                    </div>
+                    <div class="ruler">
+                        <span>01:00</span>
+                        <span>01:15</span>
+                        <span>01:30</span>
+                        <span>01:45</span>
+                        <span>02:00</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- CONTROLS COLUMN -->
+        <div class="controls-column">
+            <div class="btn-row">
+                <div class="btn-group">
+                    <div class="dish-well">
+                        <button class="hard-btn" id="stopBtn"><div class="stop-shape"></div></button>
+                    </div>
+                    <span class="lbl">STOP</span>
+                </div>
+                <div class="btn-group">
+                    <div class="dish-well">
+                        <button class="hard-btn rec" id="recBtn"><div class="led"></div></button>
+                    </div>
+                    <span class="lbl">REC/PAUSE</span>
+                </div>
+            </div>
+
+            <div class="jog-bg">
+                <span class="jog-txt jt">DPC</span>
+                <span class="jog-txt jb">A-B RPT</span>
+                
+                <div class="jog-wheel">
+                    <svg class="arr at" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5z"/></svg>
+                    <svg class="arr ab" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>
+                    <svg class="arr al" viewBox="0 0 24 24"><path d="M14 7l-5 5 5 5z"/></svg>
+                    <svg class="arr ar" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5z"/></svg>
+                    
+                    <div class="play-housing" id="playBtn">
+                        <div class="play-dish">
+                            <div class="tri"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const waveBox = document.getElementById('wave');
+        const recBtn = document.getElementById('recBtn');
+        const lcdStatus = document.getElementById('lcdStatus');
+        const stopBtn = document.getElementById('stopBtn');
+        
+        // Generate waveform bars
+        for(let i=0; i<100; i++){
+            let b = document.createElement('div');
+            b.className = 'bar';
+            
+            // Create a "tapered" shape roughly similar to screenshot
+            let h = 5; 
+            if(i > 25 && i < 65) h = Math.random() * 50 + 20;
+            else if (i < 25) h = Math.random() * 10 + 5;
+            
+            b.style.height = h + '%';
+            
+            // Bars "behind" the playhead (center is 50%) are active
+            if(i < 50) b.classList.add('active');
+            
+            waveBox.appendChild(b);
+        }
+        
+        let isRecording = false;
+        let timer;
+        const bars = document.querySelectorAll('.bar');
+
+        recBtn.addEventListener('click', () => {
+            isRecording = !isRecording;
+            toggleState(isRecording);
+        });
+
+        stopBtn.addEventListener('click', () => {
+            isRecording = false;
+            toggleState(false);
+        });
+
+        function toggleState(active) {
+            if(active) {
+                recBtn.classList.add('recording');
+                lcdStatus.classList.add('recording'); // The Red Badge logic
+                
+                // Animate the bars to the left of playhead
+                timer = setInterval(() => {
+                    bars.forEach((b, idx) => {
+                        if(idx < 50) {
+                             b.style.height = (Math.random() * 60 + 10) + '%';
+                        }
+                    });
+                }, 80);
+            } else {
+                recBtn.classList.remove('recording');
+                lcdStatus.classList.remove('recording');
+                clearInterval(timer);
+                // Reset bars
+                bars.forEach((b, idx) => {
+                    if(idx < 50) b.style.height = (Math.random() * 50 + 20) + '%';
+                });
+            }
+        }
+    </script>
+</body>
+</html>

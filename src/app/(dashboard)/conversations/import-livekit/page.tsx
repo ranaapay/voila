@@ -116,7 +116,7 @@ export default function ImportLiveKitPage() {
             Back to Conversations
           </Link>
         </div>
-        <h1 className="text-3xl font-bold tracking-tight">Import LiveKit Conversation</h1>
+        <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Import LiveKit Conversation</h1>
         <p className="text-muted-foreground mt-2">
           Upload observability data from LiveKit Cloud to analyze interruption metrics
         </p>

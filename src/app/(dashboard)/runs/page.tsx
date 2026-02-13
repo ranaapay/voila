@@ -1,6 +1,5 @@
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { RunCard } from "@/components/runs/run-card";
+import { HardwareButton } from "@/components/hardware/hardware-button";
 import { getTestRuns } from "./actions";
 import { Plus } from "lucide-react";
 
@@ -13,31 +12,29 @@ export default async function RunsPage() {
     <div>
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Test Runs</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Test Runs</h1>
+          <p className="mt-2 text-[#666]">
             View and manage your test runs.
           </p>
         </div>
-        <Button asChild>
-          <Link href="/runs/new">
-            <Plus className="mr-2 h-4 w-4" />
-            New Run
-          </Link>
-        </Button>
+        <HardwareButton href="/runs/new">
+          <Plus className="h-4 w-4" />
+          New Run
+        </HardwareButton>
       </div>
 
       {runs.length === 0 ? (
-        <div className="mt-12 flex flex-col items-center justify-center rounded-lg border border-dashed p-12 text-center">
-          <p className="text-lg font-medium">No test runs yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="mt-12 glass-bezel text-center py-12">
+          <p className="text-[15px] font-medium text-[#A0A0A0]">No test runs yet</p>
+          <p className="mt-1 text-sm text-[#666]">
             Create agents and scenarios first, then start a test run.
           </p>
-          <Button asChild className="mt-4">
-            <Link href="/runs/new">
-              <Plus className="mr-2 h-4 w-4" />
+          <div className="mt-4 inline-block">
+            <HardwareButton href="/runs/new">
+              <Plus className="h-4 w-4" />
               Create Test Run
-            </Link>
-          </Button>
+            </HardwareButton>
+          </div>
         </div>
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">

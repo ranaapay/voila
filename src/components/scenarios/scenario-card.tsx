@@ -1,13 +1,7 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { FileText } from "lucide-react";
+import { RackModule, RackModuleHeader, RackModuleBody, InfoRow } from "@/components/hardware/rack-module";
+import { LedIndicator } from "@/components/hardware/led-indicator";
 
 interface ScenarioCardProps {
   scenario: {
@@ -23,32 +17,30 @@ interface ScenarioCardProps {
 export function ScenarioCard({ scenario }: ScenarioCardProps) {
   return (
     <Link href={`/scenarios/${scenario.id}`}>
-      <Card className="hover:border-primary/50 transition-colors cursor-pointer">
-        <CardHeader className="flex flex-row items-center gap-3">
-          <FileText className="h-8 w-8 text-muted-foreground" />
-          <div className="flex-1">
-            <CardTitle className="text-lg">{scenario.name}</CardTitle>
-            {scenario.description && (
-              <CardDescription className="line-clamp-1">
-                {scenario.description}
-              </CardDescription>
-            )}
+      <RackModule className="cursor-pointer">
+        <RackModuleHeader>
+          <div className="flex items-center gap-3">
+            <FileText className="h-5 w-5 text-[#555]" />
+            <span className="text-[15px] font-semibold text-[#E0E0E0] tracking-[0.2px]">
+              {scenario.name}
+            </span>
           </div>
-        </CardHeader>
-        <CardContent>
-          <p className="mb-3 text-sm text-muted-foreground line-clamp-2">
-            {scenario.goal}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="outline">Max {scenario.maxTurns} turns</Badge>
-            {scenario.tags?.map((tag, index) => (
-              <Badge key={`${scenario.id}-${tag}-${index}`} variant="secondary">
-                {tag}
-              </Badge>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+          <LedIndicator status="active" />
+        </RackModuleHeader>
+        <RackModuleBody>
+          <p className="text-[11px] text-[#666] line-clamp-2 mb-1">{scenario.goal}</p>
+          <InfoRow label="Max Turns" value={String(scenario.maxTurns)} />
+          {scenario.tags && scenario.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-1">
+              {scenario.tags.map((tag, index) => (
+                <span key={`${scenario.id}-${tag}-${index}`} className="lcd-badge text-[10px]">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </RackModuleBody>
+      </RackModule>
     </Link>
   );
 }

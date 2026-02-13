@@ -1,13 +1,7 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Bot } from "lucide-react";
+import { RackModule, RackModuleHeader, RackModuleBody, InfoRow } from "@/components/hardware/rack-module";
+import { LedIndicator } from "@/components/hardware/led-indicator";
 
 interface AgentCardProps {
   agent: {
@@ -22,25 +16,24 @@ interface AgentCardProps {
 export function AgentCard({ agent }: AgentCardProps) {
   return (
     <Link href={`/agents/${agent.id}`}>
-      <Card className="hover:border-primary/50 transition-colors cursor-pointer">
-        <CardHeader className="flex flex-row items-center gap-3">
-          <Bot className="h-8 w-8 text-muted-foreground" />
-          <div className="flex-1">
-            <CardTitle className="text-lg">{agent.name}</CardTitle>
-            {agent.description && (
-              <CardDescription className="line-clamp-1">
-                {agent.description}
-              </CardDescription>
-            )}
+      <RackModule className="cursor-pointer">
+        <RackModuleHeader>
+          <div className="flex items-center gap-3">
+            <Bot className="h-5 w-5 text-[#555]" />
+            <span className="text-[15px] font-semibold text-[#E0E0E0] tracking-[0.2px]">
+              {agent.name}
+            </span>
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className="flex gap-2">
-            <Badge variant="secondary">{agent.model}</Badge>
-            <Badge variant="outline">temp: {agent.temperature ?? 0.7}</Badge>
-          </div>
-        </CardContent>
-      </Card>
+          <LedIndicator status="active" />
+        </RackModuleHeader>
+        <RackModuleBody>
+          {agent.description && (
+            <p className="text-[11px] text-[#666] line-clamp-1 mb-1">{agent.description}</p>
+          )}
+          <InfoRow label="Model" value={agent.model} />
+          <InfoRow label="Temperature" value={String(agent.temperature ?? 0.7)} />
+        </RackModuleBody>
+      </RackModule>
     </Link>
   );
 }

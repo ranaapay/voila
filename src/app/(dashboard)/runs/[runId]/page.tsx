@@ -1,14 +1,13 @@
 import { notFound } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { ConversationTable } from "@/components/runs/conversation-table";
 import { VoiceRunContent } from "@/components/voice/voice-run-content";
+import { LcdPanel } from "@/components/hardware/lcd-panel";
+import { LedIndicator } from "@/components/hardware/led-indicator";
+import { GlassCard } from "@/components/hardware/glass-card";
 import { getTestRun, getRunRegression } from "../actions";
 import { getSessionsForTestRun } from "@/lib/realtime-voice";
 import Link from "next/link";
@@ -42,22 +41,23 @@ export default async function RunDetailPage({
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">{run.name}</h1>
-          <p className="mt-2 text-muted-foreground">
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">{run.name}</h1>
+          <p className="mt-2 text-[#666]">
             Testing: {run.livekitAgentName ?? "Unknown agent"} | Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})
           </p>
         </div>
-        <Badge
-          variant={
+        <LedIndicator
+          status={
             run.status === "completed"
-              ? "default"
+              ? "completed"
               : run.status === "failed"
-                ? "destructive"
-                : "secondary"
+                ? "failed"
+                : run.status === "running"
+                  ? "running"
+                  : "pending"
           }
-        >
-          {run.status}
-        </Badge>
+          label={run.status}
+        />
       </div>
 
       {/* Voice test content */}
@@ -109,38 +109,32 @@ export default async function RunDetailPage({
       {run.status === "completed" && (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Aggregate Score</CardDescription>
-                <CardTitle className="text-2xl">
-                  {run.aggregateScore?.toFixed(1) ?? "N/A"} / 10
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Conversations</CardDescription>
-                <CardTitle className="text-2xl">
-                  {run.completedConversations} / {run.totalConversations}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Tokens Used</CardDescription>
-                <CardTitle className="text-2xl">
-                  {run.totalTokensUsed.toLocaleString()}
-                </CardTitle>
-              </CardHeader>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Cost</CardDescription>
-                <CardTitle className="text-2xl">
-                  ${(run.totalCostCents / 100).toFixed(4)}
-                </CardTitle>
-              </CardHeader>
-            </Card>
+            <GlassCard className="!p-0 !min-h-0 overflow-hidden">
+              <LcdPanel className="!rounded-2xl p-5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/70">Aggregate Score</span>
+                <div className="text-3xl font-light text-lcd-ink mt-1 tabular-nums">
+                  {run.aggregateScore?.toFixed(1) ?? "N/A"} <span className="text-lg text-lcd-ink/60">/ 10</span>
+                </div>
+              </LcdPanel>
+            </GlassCard>
+            <GlassCard className="!min-h-0 !p-5">
+              <span className="hw-card-title">Conversations</span>
+              <div className="text-2xl font-light text-[#E0E0E0] mt-1 tabular-nums">
+                {run.completedConversations} / {run.totalConversations}
+              </div>
+            </GlassCard>
+            <GlassCard className="!min-h-0 !p-5">
+              <span className="hw-card-title">Tokens Used</span>
+              <div className="text-2xl font-light text-[#E0E0E0] mt-1 tabular-nums">
+                {run.totalTokensUsed.toLocaleString()}
+              </div>
+            </GlassCard>
+            <GlassCard className="!min-h-0 !p-5">
+              <span className="hw-card-title">Cost</span>
+              <div className="text-2xl font-light text-[#E0E0E0] mt-1 tabular-nums">
+                ${(run.totalCostCents / 100).toFixed(4)}
+              </div>
+            </GlassCard>
           </div>
 
           {run.conversations.length > 0 && (

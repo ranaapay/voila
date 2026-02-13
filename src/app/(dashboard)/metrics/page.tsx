@@ -10,10 +10,10 @@ export default async function MetricsPage() {
     <div>
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">
             Evaluation Metrics
           </h1>
-          <p className="mt-2 text-muted-foreground">
+          <p className="mt-2 text-[#666]">
             Manage evaluation metrics and rubrics for scoring conversations.
           </p>
         </div>

@@ -22,10 +22,10 @@ export default async function ScenarioDetailPage({
     <div className="max-w-2xl">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">
             {scenario.name}
           </h1>
-          <p className="mt-2 mb-6 text-muted-foreground">
+          <p className="mt-2 mb-6 text-[#666]">
             Edit scenario configuration.
           </p>
         </div>
