@@ -32,6 +32,7 @@ import sys
 import time
 import uuid
 import wave
+from difflib import SequenceMatcher
 from typing import Optional
 
 import numpy as np
@@ -72,12 +73,21 @@ class LatencyTracker:
         """Mark a timestamp for an event."""
         self.timestamps[event] = time.time()
 
-    def log_turn_latency(self) -> None:
+    def mark_once(self, event: str) -> None:
+        """Mark a timestamp only if it does not already exist."""
+        if event not in self.timestamps:
+            self.timestamps[event] = time.time()
+
+    def reset(self) -> None:
+        """Reset timestamp state for the next turn."""
+        self.timestamps = {}
+
+    def log_turn_latency(self, reset: bool = True) -> dict[str, float]:
         """Calculate and log latency breakdown for this turn."""
         self.turn_count += 1
 
         if not self.timestamps:
-            return
+            return {}
 
         # Calculate stage latencies
         latencies = {}
@@ -110,19 +120,21 @@ class LatencyTracker:
                 - self.timestamps["audio_publish_start"]
             ) * 1000
 
-        # Total response time
-        if "utterance_detected" in self.timestamps and "audio_publish_complete" in self.timestamps:
+        # Total response time (utterance end -> final audio publish)
+        if "utterance_end" in self.timestamps and "audio_publish_complete" in self.timestamps:
             latencies["total_ms"] = (
                 self.timestamps["audio_publish_complete"]
-                - self.timestamps["utterance_detected"]
+                - self.timestamps["utterance_end"]
             ) * 1000
 
         # Log results
         if latencies:
             print(f"[Latency] Turn {self.turn_count}: {latencies}")
 
-        # Reset for next turn
-        self.timestamps = {}
+        if reset:
+            self.timestamps = {}
+
+        return latencies
 
     def get_stats(self) -> dict:
         """Get current timestamp stats."""
@@ -181,7 +193,9 @@ class CallerAgent:
         messages = [
             {"role": "system", "content": self.system_prompt}
         ]
-        for msg in self.conversation_history:
+        # Keep only last 6 messages to reduce context size and improve TTFT
+        recent_history = self.conversation_history[-6:] if len(self.conversation_history) > 6 else self.conversation_history
+        for msg in recent_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
         # Focus reminder — also reminds model it can end the conversation
@@ -201,7 +215,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 80,
+                "max_tokens": 60,
                 "temperature": 0.7,
             },
         )
@@ -238,7 +252,9 @@ class CallerAgent:
         messages = [
             {"role": "system", "content": self.system_prompt}
         ]
-        for msg in self.conversation_history:
+        # Keep only last 6 messages to reduce context size and improve TTFT
+        recent_history = self.conversation_history[-6:] if len(self.conversation_history) > 6 else self.conversation_history
+        for msg in recent_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
 
         # Softened focus reminder — no conversation end nudge
@@ -263,7 +279,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 120,
+                "max_tokens": 70,
                 "temperature": 0.7,
                 "stream": True,
             },
@@ -281,6 +297,7 @@ class CallerAgent:
                     if token:
                         if first_token_time is None:
                             first_token_time = time.time()
+                            self.latency_tracker.mark("llm_first_token")
                             ttft_ms = (first_token_time - self.latency_tracker.timestamps["llm_start"]) * 1000
                             print(f"[Latency/LLM] First token: {ttft_ms:.0f}ms")
                         token_count += 1
@@ -543,6 +560,10 @@ async def run_caller_agent_in_room(
     # Play pre-synthesized initial message (or synthesize now if not ready)
     if scenario.initial_message:
         listening_enabled.clear()  # Mute VAD while speaking initial message
+        try:
+            await room.local_participant.publish_data(b"CALLER_SPEAKING")
+        except Exception:
+            pass
         print(f"[CallerAgent] Speaking: {scenario.initial_message}")
         # Wait for pre-synthesis to complete
         await pre_synth_task
@@ -569,8 +590,9 @@ async def run_caller_agent_in_room(
         except Exception:
             pass
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
-        await asyncio.sleep(0.5)  # Cooldown after initial message (reduced from 1.0s)
+        await asyncio.sleep(1.0)  # Cooldown after initial message
         listening_enabled.set()
+        agent.latency_tracker.reset()
 
     # Set up audio stream
     audio_stream = rtc.AudioStream(agent_audio_track)
@@ -587,12 +609,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=0)
-
-    # Ensure TTS warmup completes before conversation loop
-    print("[CallerAgent] Waiting for TTS warmup to complete...")
-    await warmup_task
-    print("[CallerAgent] TTS warmup complete, ready for conversation")
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=200)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -669,6 +686,7 @@ async def run_caller_agent_in_room(
             elif vad_event.type == VADEventType.END_OF_SPEECH:
                 speech_duration = vad_event.speech_duration
                 vad_end_ts = time.time()
+                agent.latency_tracker.mark("utterance_end")
                 vad_duration_ms = (vad_end_ts - vad_start_ts) * 1000 if vad_start_ts > 0 else 0
                 print(f"[CallerAgent] VAD: Speech ended ({speech_duration:.1f}s, processing: {vad_duration_ms:.0f}ms)")
                 turn_manager.on_other_speech_end()
@@ -716,7 +734,7 @@ async def run_caller_agent_in_room(
                 if agent_text:
                     # Run STT correction (few-shot Groq 70B)
                     corrected = await correct_stt_with_llm(
-                        agent_text, "", config, http_client=agent.http_client,
+                        agent_text, stt_context, config, http_client=agent.http_client,
                     )
                     agent_text = corrected
                     print(f"[CallerAgent] Agent said: {agent_text}")
@@ -740,7 +758,7 @@ async def run_caller_agent_in_room(
                         await room.local_participant.publish_data(b"CALLER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.5)  # Cooldown before re-listening (reduced from 1.0s)
+                    await asyncio.sleep(1.0)  # Cooldown before re-listening
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "caller" turn (not garbled STT)
@@ -761,9 +779,6 @@ async def run_caller_agent_in_room(
                         except Exception as e:
                             print(f"[CallerAgent] Warning: Could not send CALLER_END: {e}")
 
-                    # Log latency breakdown for this turn
-                    agent.latency_tracker.log_turn_latency()
-
                     # Report caller turn telemetry (self-reported, accurate timing)
                     tts_start_ts = llm_start_ts  # Streaming: TTS starts as LLM streams
                     vad_start_ms = (vad_start_ts - session_start) * 1000
@@ -771,13 +786,15 @@ async def run_caller_agent_in_room(
                     stt_start_ms = (stt_start_ts - session_start) * 1000
                     stt_end_ms = (stt_end_ts - session_start) * 1000
                     llm_start_ms = (llm_start_ts - session_start) * 1000
+                    llm_first_token_ts = agent.latency_tracker.timestamps.get("llm_first_token", llm_start_ts)
+                    llm_first_token_ms = (llm_first_token_ts - session_start) * 1000
                     llm_end_ms = (llm_end_ts - session_start) * 1000
                     tts_start_ms = (tts_start_ts - session_start) * 1000
                     tts_first_chunk_ts = agent.latency_tracker.timestamps.get("tts_first_chunk", tts_start_ts)
                     tts_first_chunk_ms = (tts_first_chunk_ts - session_start) * 1000
                     tts_end_ms = (tts_end_ts - session_start) * 1000
                     gap_ms = max(0, vad_start_ms - prev_turn_end_ms) if prev_turn_end_ms > 0 else 0
-                    total_response_ms = tts_first_chunk_ms - vad_end_ms
+                    total_response_ms = max(0.0, tts_first_chunk_ms - vad_end_ms)
 
                     await report_telemetry(session_id, config.voila_api_url, {
                         "turnIndex": turn_index,
@@ -788,7 +805,7 @@ async def run_caller_agent_in_room(
                         "sttStartMs": round(stt_start_ms),
                         "sttEndMs": round(stt_end_ms),
                         "llmStartMs": round(llm_start_ms),
-                        "llmFirstTokenMs": round(llm_start_ms),
+                        "llmFirstTokenMs": round(llm_first_token_ms),
                         "llmEndMs": round(llm_end_ms),
                         "ttsStartMs": round(tts_start_ms),
                         "ttsFirstChunkMs": round(tts_first_chunk_ms),
@@ -798,7 +815,7 @@ async def run_caller_agent_in_room(
                         "speechDurationMs": round((tts_end_ts - tts_start_ts) * 1000),
                         "sttLatencyMs": round((stt_end_ts - stt_start_ts) * 1000),
                         "llmLatencyMs": round((llm_end_ts - llm_start_ts) * 1000),
-                        "llmTtftMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "llmTtftMs": round((llm_first_token_ts - llm_start_ts) * 1000),
                         "ttsLatencyMs": round((tts_end_ts - tts_start_ts) * 1000),
                         "totalResponseMs": round(total_response_ms),
                         "transcript": response,
@@ -811,6 +828,7 @@ async def run_caller_agent_in_room(
                     }, http_client=agent.http_client)
                     turn_index += 1
                     prev_turn_end_ms = tts_end_ms
+                    agent.latency_tracker.log_turn_latency(reset=True)
 
                     # Check if we should end after this turn
                     if agent.conv_manager.ended or agent.conv_manager.should_end:
@@ -993,8 +1011,13 @@ async def correct_stt_with_llm(
         {"role": "assistant", "content": "konaklamak istiyorsunuz"},
         {"role": "user", "content": "size yardımcı olmadan memnun ediyorum"},
         {"role": "assistant", "content": "size yardımcı olmaktan memnuniyet duyuyorum"},
-        {"role": "user", "content": raw_text},
     ]
+    if context and context.strip():
+        messages.append({
+            "role": "user",
+            "content": f"Bağlam (anlamı korumak için): {context.strip()[:280]}",
+        })
+    messages.append({"role": "user", "content": raw_text})
 
     # Dynamic max_tokens: proportional to input, capped
     max_tok = min(max(len(raw_text) * 2, 30), 100)
@@ -1011,6 +1034,15 @@ async def correct_stt_with_llm(
         for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:", "STT:"]:
             if corrected.startswith(prefix):
                 corrected = corrected[len(prefix):].strip()
+        if "\n" in corrected:
+            return None
+        if re.search(r"(^|\s)([*#-]|[0-9]+\.)\s", corrected):
+            return None
+        if len(raw_text) >= 25:
+            similarity = SequenceMatcher(None, raw_text.lower(), corrected.lower()).ratio()
+            if similarity < 0.30:
+                print(f"[CallerAgent] STT correction similarity too low ({similarity:.2f}), discarding")
+                return None
         return corrected
 
     # Provider chain: Gemini (fastest for Turkish) → GPT-4o-mini fallback
@@ -1131,14 +1163,14 @@ async def speak(agent: CallerAgent, audio_source: rtc.AudioSource, text: str) ->
     try:
         # Use streaming for lower latency - start playing as chunks arrive
         print(f"[Latency/TTS] Starting synthesis for: {text[:50]}...")
-        agent.latency_tracker.mark("tts_start")
+        agent.latency_tracker.mark_once("tts_start")
         total_samples = 0
         first_chunk = True
 
         async for audio_chunk in agent.tts.stream(text):
             if first_chunk:
-                agent.latency_tracker.mark("tts_first_chunk")
-                agent.latency_tracker.mark("audio_publish_start")
+                agent.latency_tracker.mark_once("tts_first_chunk")
+                agent.latency_tracker.mark_once("audio_publish_start")
                 ttfc_ms = (agent.latency_tracker.timestamps["tts_first_chunk"] - agent.latency_tracker.timestamps["tts_start"]) * 1000
                 print(f"[Latency/TTS] First chunk: {ttfc_ms:.0f}ms")
                 first_chunk = False

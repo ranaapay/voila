@@ -26,6 +26,7 @@ import time
 import uuid
 import wave
 import io
+from difflib import SequenceMatcher
 from typing import Optional
 
 import numpy as np
@@ -82,6 +83,11 @@ class ResponderAgent:
 
         self.turn_count = 0
         self.max_turns = 20
+        self.last_llm_first_token_ts: float | None = None
+        self.last_llm_end_ts: float | None = None
+        self.last_tts_start_ts: float | None = None
+        self.last_tts_first_chunk_ts: float | None = None
+        self.last_tts_end_ts: float | None = None
 
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000, context: str = "") -> str:
         """Transcribe audio using Freya STT (fal.ai)."""
@@ -140,9 +146,15 @@ class ResponderAgent:
         self.turn_count += 1
 
         # Build messages array for OpenAI-compatible endpoint
+        # Keep only last 8 messages (including system prompt) to reduce context size and improve TTFT
+        recent_history = self.conversation_history[-7:] if len(self.conversation_history) > 7 else self.conversation_history
         messages = []
-        for msg in self.conversation_history:
+        for msg in recent_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
+        messages.append({
+            "role": "system",
+            "content": "Sesli görüşme kuralı: En fazla 2 kısa cümle kur. Markdown, liste veya maddeleme kullanma.",
+        })
 
         llm_model = self.config.get("llm_model", "gpt-4o")
 
@@ -157,7 +169,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 100,
+                "max_tokens": 50,
                 "temperature": 0.7,
             },
         )
@@ -186,12 +198,20 @@ class ResponderAgent:
         self.turn_count += 1
 
         # Build messages array for OpenAI-compatible endpoint
+        # Keep only last 8 messages (including system prompt) to reduce context size and improve TTFT
+        recent_history = self.conversation_history[-7:] if len(self.conversation_history) > 7 else self.conversation_history
         messages = []
-        for msg in self.conversation_history:
+        for msg in recent_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
+        messages.append({
+            "role": "system",
+            "content": "Sesli görüşme kuralı: En fazla 2 kısa cümle kur. Markdown, liste veya maddeleme kullanma.",
+        })
 
         llm_model = self.config.get("llm_model", "gpt-4o")
 
+        self.last_llm_first_token_ts = None
+        self.last_llm_end_ts = None
         stream_start = time.time()
         first_token_time = None
         token_count = 0
@@ -208,7 +228,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 100,
+                "max_tokens": 70,
                 "temperature": 0.7,
                 "stream": True,
             },
@@ -226,6 +246,7 @@ class ResponderAgent:
                     if token:
                         if first_token_time is None:
                             first_token_time = time.time()
+                            self.last_llm_first_token_ts = first_token_time
                             ttft_ms = (first_token_time - stream_start) * 1000
                             print(f"[Latency/LLM] First token: {ttft_ms:.0f}ms")
                         token_count += 1
@@ -235,6 +256,7 @@ class ResponderAgent:
                     continue
 
         total_ms = (time.time() - stream_start) * 1000
+        self.last_llm_end_ts = time.time()
         print(f"[Latency/LLM] Stream complete: {total_ms:.0f}ms | Tokens: {token_count}")
 
         self.conversation_history.append({"role": "assistant", "content": full_response})
@@ -277,8 +299,13 @@ class ResponderAgent:
             {"role": "assistant", "content": "konaklamak istiyorsunuz"},
             {"role": "user", "content": "size yardımcı olmadan memnun ediyorum"},
             {"role": "assistant", "content": "size yardımcı olmaktan memnuniyet duyuyorum"},
-            {"role": "user", "content": raw_text},
         ]
+        if context and context.strip():
+            correction_messages.append({
+                "role": "user",
+                "content": f"Bağlam (anlamı korumak için): {context.strip()[:280]}",
+            })
+        correction_messages.append({"role": "user", "content": raw_text})
 
         max_tok = min(max(len(raw_text) * 2, 30), 100)
 
@@ -291,6 +318,15 @@ class ResponderAgent:
             for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:", "STT:"]:
                 if corrected.startswith(prefix):
                     corrected = corrected[len(prefix):].strip()
+            if "\n" in corrected:
+                return None
+            if re.search(r"(^|\s)([*#-]|[0-9]+\.)\s", corrected):
+                return None
+            if len(raw_text) >= 25:
+                similarity = SequenceMatcher(None, raw_text.lower(), corrected.lower()).ratio()
+                if similarity < 0.30:
+                    print(f"[ResponderAgent] STT correction similarity too low ({similarity:.2f}), discarding")
+                    return None
             return corrected
 
         # Provider chain: Gemini (fastest for Turkish) → GPT-4o-mini fallback
@@ -421,10 +457,33 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_
         print(f"[ResponderAgent] Failed to report telemetry: {e}")
 
 
+def sanitize_for_voice(text: str, max_sentences: int | None = None, max_chars: int = 220) -> str:
+    """Strip markdown/list artifacts and keep TTS text concise."""
+    cleaned = text.replace("**", "").replace("__", "").replace("`", "")
+    cleaned = re.sub(r"(?m)^\s*[-*]\s*", "", cleaned)
+    cleaned = re.sub(r"(?m)^\s*\d+[.)]\s*", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    if max_sentences and max_sentences > 0:
+        parts = re.split(r"(?<=[.!?])\s+", cleaned)
+        cleaned = " ".join(parts[:max_sentences]).strip()
+
+    if len(cleaned) > max_chars:
+        shortened = cleaned[:max_chars].rsplit(" ", 1)[0].strip()
+        if shortened and shortened[-1] not in ".!?":
+            shortened += "."
+        cleaned = shortened
+
+    return cleaned
+
+
 async def stream_response_and_speak(agent, audio_source, caller_message):
     """Stream LLM response and speak sentences as they complete."""
     queue = asyncio.Queue()
     full_response = ""
+    agent.last_tts_start_ts = None
+    agent.last_tts_first_chunk_ts = None
+    agent.last_tts_end_ts = None
 
     TARGET_RATE = LIVEKIT_SAMPLE_RATE
     FRAME_SIZE = int(TARGET_RATE * 0.02)  # 960 samples = 20ms at 48kHz
@@ -444,14 +503,20 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                     sentence = sentence_buf[:last.end()].strip()
                     sentence_buf = sentence_buf[last.end():]
                     if sentence:
-                        await queue.put(sentence)
+                        clean_sentence = sanitize_for_voice(sentence, max_sentences=1, max_chars=160)
+                        if clean_sentence:
+                            await queue.put(clean_sentence)
         if sentence_buf.strip():
-            await queue.put(sentence_buf)
+            clean_tail = sanitize_for_voice(sentence_buf, max_sentences=1, max_chars=160)
+            if clean_tail:
+                await queue.put(clean_tail)
         await queue.put(None)
 
     async def tts_consumer():
         async for audio_chunk in _speak_sentences(agent, queue):
             if audio_chunk and len(audio_chunk) > 0:
+                if agent.last_tts_first_chunk_ts is None:
+                    agent.last_tts_first_chunk_ts = time.time()
                 try:
                     if audio_chunk[:4] == b"RIFF":
                         with wave.open(io.BytesIO(audio_chunk), "rb") as wf:
@@ -480,7 +545,8 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                     print(f"[ResponderAgent] TTS frame error: {e}")
 
     await asyncio.gather(llm_producer(), tts_consumer())
-    return full_response
+    agent.last_tts_end_ts = time.time()
+    return sanitize_for_voice(full_response, max_sentences=2, max_chars=220)
 
 
 async def _speak_sentences(agent, queue):
@@ -499,6 +565,8 @@ async def _speak_sentences(agent, queue):
             # Send immediately for low time-to-first-audio
             first_sentence = False
             print(f"[TTS Batch] First sentence: {sentence[:30]}...")
+            if agent.last_tts_start_ts is None:
+                agent.last_tts_start_ts = time.time()
             async for chunk in agent.stream_speech(sentence):
                 yield chunk
         else:
@@ -509,11 +577,15 @@ async def _speak_sentences(agent, queue):
                 if next_item is None:
                     if batch.strip():
                         print(f"[TTS Batch] Final batch: {batch[:50]}...")
+                        if agent.last_tts_start_ts is None:
+                            agent.last_tts_start_ts = time.time()
                         async for chunk in agent.stream_speech(batch):
                             yield chunk
                     return
                 batch += " " + next_item
             print(f"[TTS Batch] Batched remainder: {batch[:50]}...")
+            if agent.last_tts_start_ts is None:
+                agent.last_tts_start_ts = time.time()
             async for chunk in agent.stream_speech(batch):
                 yield chunk
 
@@ -693,12 +765,7 @@ async def run_responder_agent_in_room(
     print("[ResponderAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="responder", post_silence_wait_ms=0)
-
-    # Ensure TTS warmup completes before conversation starts
-    print("[ResponderAgent] Waiting for TTS warmup to complete...")
-    await warmup_task
-    print("[ResponderAgent] TTS warmup complete, ready to start conversation")
+    turn_manager = TurnManager(role="responder", post_silence_wait_ms=200)
 
     # Listening gate: cleared while agent is speaking to prevent VAD overlap
     listening_enabled = asyncio.Event()
@@ -783,7 +850,7 @@ async def run_responder_agent_in_room(
 
                 if caller_text:
                     # Run STT correction (few-shot Groq 70B)
-                    corrected = await agent.correct_stt(caller_text, "")
+                    corrected = await agent.correct_stt(caller_text, stt_context)
                     caller_text = corrected
                     print(f"[ResponderAgent] Caller said: {caller_text}")
 
@@ -800,8 +867,6 @@ async def run_responder_agent_in_room(
 
                     # Stream LLM response and speak sentences as they complete
                     llm_start_ts = time.time()
-                    tts_start_ts = llm_start_ts
-                    first_tts_chunk = True  # Will be set by timing below
                     listening_enabled.clear()  # Mute VAD while speaking
 
                     print(f"[Latency] === Turn Response Pipeline Starting ===")
@@ -812,9 +877,10 @@ async def run_responder_agent_in_room(
 
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
 
-                    tts_end_ts = time.time()
-                    llm_end_ts = tts_end_ts
-                    tts_first_chunk_ts = llm_start_ts  # Approximate
+                    llm_end_ts = agent.last_llm_end_ts or time.time()
+                    tts_start_ts = agent.last_tts_start_ts or llm_start_ts
+                    tts_first_chunk_ts = agent.last_tts_first_chunk_ts or tts_start_ts
+                    tts_end_ts = agent.last_tts_end_ts or time.time()
                     total_response_ms = (tts_end_ts - llm_start_ts) * 1000
                     print(f"[Latency] === Response Complete: {total_response_ms:.0f}ms ===")
                     print(f"[ResponderAgent] Responding: {response}")
@@ -823,7 +889,7 @@ async def run_responder_agent_in_room(
                         await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.5)  # Cooldown before re-listening (reduced from 1.0s)
+                    await asyncio.sleep(1.0)  # Cooldown before re-listening
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "agent" turn (not garbled STT)
@@ -839,12 +905,14 @@ async def run_responder_agent_in_room(
 
                     # Report agent turn telemetry
                     llm_start_ms = (llm_start_ts - session_start) * 1000
+                    llm_first_token_ts = agent.last_llm_first_token_ts or llm_start_ts
+                    llm_first_token_ms = (llm_first_token_ts - session_start) * 1000
                     llm_end_ms = (llm_end_ts - session_start) * 1000
                     tts_start_ms = (tts_start_ts - session_start) * 1000
                     tts_first_ms = (tts_first_chunk_ts - session_start) * 1000
                     tts_end_ms = (tts_end_ts - session_start) * 1000
                     playback_end_ms = tts_end_ms
-                    total_response_ms = tts_first_ms - vad_end_ms
+                    total_response_ms = max(0.0, tts_first_ms - vad_end_ms)
 
                     await report_telemetry(session_id, config["voila_api_url"], {
                         "turnIndex": turn_index,
@@ -855,17 +923,17 @@ async def run_responder_agent_in_room(
                         "sttStartMs": round(stt_start_ms),
                         "sttEndMs": round(stt_end_ms),
                         "llmStartMs": round(llm_start_ms),
-                        "llmFirstTokenMs": round(llm_start_ms),
+                        "llmFirstTokenMs": round(llm_first_token_ms),
                         "llmEndMs": round(llm_end_ms),
                         "ttsStartMs": round(tts_start_ms),
                         "ttsFirstChunkMs": round(tts_first_ms),
                         "ttsEndMs": round(tts_end_ms),
                         "playbackStartMs": round(tts_first_ms),
                         "playbackEndMs": round(playback_end_ms),
-                        "speechDurationMs": round(tts_end_ms - tts_first_ms),
+                        "speechDurationMs": round(max(0.0, tts_end_ms - tts_first_ms)),
                         "sttLatencyMs": round((stt_end_ts - stt_start_ts) * 1000),
                         "llmLatencyMs": round((llm_end_ts - llm_start_ts) * 1000),
-                        "llmTtftMs": round((llm_end_ts - llm_start_ts) * 1000),
+                        "llmTtftMs": round((llm_first_token_ts - llm_start_ts) * 1000),
                         "ttsLatencyMs": round((tts_end_ts - tts_start_ts) * 1000),
                         "totalResponseMs": round(total_response_ms),
                         "transcript": response,
