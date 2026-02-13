@@ -24,7 +24,9 @@ print("[CallerAgent] Module loading...")
 import argparse
 import asyncio
 import io
+import json
 import os
+import re
 import signal
 import sys
 import time
@@ -148,17 +150,19 @@ class CallerAgent:
         self.scenario = scenario
         self.config = config
         self.system_prompt = build_system_prompt(scenario)
+        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
+        self.http_client = httpx.AsyncClient(timeout=30.0)
+
         self.conv_manager = ConversationManager(
             session_id=session_id,
             max_turns=scenario.max_turns,
             api_url=config.voila_api_url,
+            report_to_api=True,
+            http_client=self.http_client,
         )
         self.conversation_history: list[dict] = []
         self.latency_tracker = LatencyTracker()
         self.tts_sample_rate: int = TTS_SAMPLE_RATE  # Updated when first TTS chunk arrives
-
-        # Shared HTTP client (reused across turns to avoid TCP+TLS overhead)
-        self.http_client = httpx.AsyncClient(timeout=30.0)
 
         # Initialize TTS
         self.tts = FalAITTS(
@@ -168,7 +172,7 @@ class CallerAgent:
         )
 
     async def generate_response(self, agent_message: str) -> str:
-        """Generate a caller response using fal.ai OpenRouter (GPT-4o-mini)."""
+        """Generate a caller response using OpenAI GPT-4o direct."""
         # Add agent message to history
         self.conversation_history.append({"role": "user", "content": agent_message})
 
@@ -187,15 +191,15 @@ class CallerAgent:
 
         self.latency_tracker.mark("llm_start")
         response = await self.http_client.post(
-            "https://fal.run/openrouter/router/openai/v1/chat/completions",
+            "https://api.openai.com/v1/chat/completions",
             headers={
-                "Authorization": f"Key {self.config.fal_api_key}",
+                "Authorization": f"Bearer {self.config.openai_api_key}",
                 "Content-Type": "application/json",
             },
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 120,
+                "max_tokens": 80,
                 "temperature": 0.7,
             },
         )
@@ -219,6 +223,111 @@ class CallerAgent:
         self.conversation_history.append({"role": "assistant", "content": caller_response})
 
         return caller_response
+
+    async def stream_llm_response(self, agent_message: str):
+        """Stream LLM response token-by-token using SSE from OpenAI direct."""
+        # Add agent message to history
+        self.conversation_history.append({"role": "user", "content": agent_message})
+
+        # Build messages array for OpenAI-compatible endpoint
+        messages = [
+            {"role": "system", "content": self.system_prompt}
+        ]
+        for msg in self.conversation_history:
+            messages.append({"role": msg["role"], "content": msg["content"]})
+
+        # Softened focus reminder — no conversation end nudge
+        messages.append({
+            "role": "user",
+            "content": f"Son olarak temsilci şunu söyledi: \"{agent_message}\". Arayan olarak yanıtla. Türkçe yanıtla."
+        })
+
+        self.latency_tracker.mark("llm_start")
+        full_response = ""
+
+        async with self.http_client.stream(
+            "POST",
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {self.config.openai_api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": self.config.llm_model,
+                "messages": messages,
+                "max_tokens": 120,
+                "temperature": 0.7,
+                "stream": True,
+            },
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                payload = line[len("data: "):]
+                if payload.strip() == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(payload)
+                    token = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                    if token:
+                        full_response += token
+                        yield token
+                except (json.JSONDecodeError, IndexError, KeyError):
+                    continue
+
+        self.latency_tracker.mark("llm_complete")
+
+        # Add full response to history
+        self.conversation_history.append({"role": "assistant", "content": full_response})
+
+
+async def stream_response_and_speak(agent, audio_source, agent_message):
+    """Stream LLM response and speak sentences as they complete."""
+    queue = asyncio.Queue()
+    full_response = ""
+
+    async def llm_producer():
+        nonlocal full_response
+        sentence_buf = ""
+        async for token in agent.stream_llm_response(agent_message):
+            full_response += token
+            sentence_buf += token
+            # Check for sentence boundary (periods, !, ?) or clause boundary (comma when buffer > 40 chars)
+            should_split = re.search(r'[.!?]\s', sentence_buf)
+            if not should_split and len(sentence_buf) > 25:
+                should_split = re.search(r'[,;:]\s', sentence_buf)
+            if should_split:
+                # Split at the last boundary found
+                if re.search(r'[.!?]\s', sentence_buf):
+                    match = list(re.finditer(r'[.!?]\s', sentence_buf))
+                else:
+                    match = list(re.finditer(r'[,;:]\s', sentence_buf))
+                if match:
+                    last = match[-1]
+                    sentence = sentence_buf[:last.end()].strip()
+                    sentence_buf = sentence_buf[last.end():]
+                    if sentence:
+                        # Strip [CONVERSATION_END] marker before TTS
+                        clean = sentence.replace("[CONVERSATION_END]", "").strip()
+                        if clean:
+                            await queue.put(clean)
+        # Flush remaining
+        if sentence_buf.strip():
+            clean = sentence_buf.replace("[CONVERSATION_END]", "").strip()
+            if clean:
+                await queue.put(clean)
+        await queue.put(None)  # sentinel
+
+    async def tts_consumer():
+        while True:
+            sentence = await queue.get()
+            if sentence is None:
+                break
+            await speak(agent, audio_source, sentence)
+
+    await asyncio.gather(llm_producer(), tts_consumer())
+    return full_response
 
 
 async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
@@ -264,6 +373,21 @@ async def run_caller_agent_in_room(
 
     # Create the caller agent
     agent = CallerAgent(session_id, scenario, config)
+
+    # Pre-synthesize initial message in background (starts TTS while we set up room)
+    cached_initial_audio = []
+    async def pre_synthesize():
+        if scenario.initial_message:
+            print(f"[CallerAgent] Pre-synthesizing initial message...")
+            try:
+                async for chunk in agent.tts.stream(scenario.initial_message):
+                    if chunk and len(chunk) > 44:
+                        cached_initial_audio.append(chunk)
+                print(f"[CallerAgent] Pre-synthesis done: {len(cached_initial_audio)} chunks")
+            except Exception as e:
+                print(f"[CallerAgent] Pre-synthesis failed: {e}")
+
+    pre_synth_task = asyncio.create_task(pre_synthesize())
 
     # State for conversation loop
     agent_audio_track: rtc.RemoteAudioTrack | None = None
@@ -349,13 +473,31 @@ async def run_caller_agent_in_room(
         except asyncio.TimeoutError:
             print("[CallerAgent] WARNING: Timed out waiting for READY signal, proceeding...")
 
-    await asyncio.sleep(0.3)
     print("[CallerAgent] Starting conversation...")
 
-    # Speak initial message
+    # Play pre-synthesized initial message (or synthesize now if not ready)
     if scenario.initial_message:
         print(f"[CallerAgent] Speaking: {scenario.initial_message}")
-        await speak(agent, audio_source, scenario.initial_message)
+        # Wait for pre-synthesis to complete
+        await pre_synth_task
+        if cached_initial_audio:
+            print(f"[CallerAgent] Playing {len(cached_initial_audio)} pre-cached TTS chunks")
+            agent.latency_tracker.mark("tts_start")
+            agent.latency_tracker.mark("tts_first_chunk")
+            agent.latency_tracker.mark("audio_publish_start")
+            total_samples = 0
+            for chunk in cached_initial_audio:
+                try:
+                    samples = await process_wav_chunk(chunk, audio_source, agent)
+                    total_samples += samples
+                except Exception as e:
+                    print(f"[CallerAgent] Cached TTS publish error: {e}")
+            agent.latency_tracker.mark("tts_complete")
+            agent.latency_tracker.mark("audio_publish_complete")
+            agent.tts_sample_rate = agent.tts.last_sample_rate
+            print(f"[CallerAgent] Published {total_samples} samples from pre-cache")
+        else:
+            await speak(agent, audio_source, scenario.initial_message)
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
 
     # Set up audio stream
@@ -373,7 +515,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=350)
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=0)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -465,13 +607,43 @@ async def run_caller_agent_in_room(
 
                 stt_start_ts = time.time()
                 agent.latency_tracker.mark("stt_start")
-                agent_text = await transcribe_audio(audio_data, speech_sample_rate, config, http_client=agent.http_client)
+                # Build context from recent conversation for better STT accuracy
+                if agent.conversation_history:
+                    stt_context = " ".join(
+                        t["content"] for t in agent.conversation_history[-3:]
+                    )
+                else:
+                    # First STT call — use scenario context for proper noun recognition
+                    stt_context = f"{scenario.initial_message} {scenario.goal}"
+                agent_text = await transcribe_audio(
+                    audio_data, speech_sample_rate, config,
+                    http_client=agent.http_client, context=stt_context,
+                )
                 stt_end_ts = time.time()
                 agent.latency_tracker.mark("stt_complete")
 
                 if agent_text:
+                    # Run STT correction and report_turn in parallel (saves ~0.2s)
+                    raw_agent_text = agent_text
+                    stt_context_for_correction = f"{scenario.goal} {scenario.initial_message}"
+                    if agent.conversation_history:
+                        stt_context_for_correction += " " + " ".join(
+                            t["content"] for t in agent.conversation_history[-3:]
+                        )
+                    correction_task = asyncio.create_task(correct_stt_with_llm(
+                        raw_agent_text, stt_context_for_correction, config,
+                        http_client=agent.http_client,
+                    ))
+                    report_task = asyncio.create_task(
+                        agent.conv_manager.report_turn("agent", raw_agent_text)
+                    )
+
+                    # Wait for correction (needed for LLM input)
+                    agent_text = await correction_task
                     print(f"[CallerAgent] Agent said: {agent_text}")
-                    await agent.conv_manager.report_turn("agent", agent_text)
+
+                    # Wait for report (needed for end detection)
+                    await report_task
 
                     # Check if conversation should end
                     if agent.conv_manager.ended:
@@ -481,17 +653,19 @@ async def run_caller_agent_in_room(
                         print("[CallerAgent] Max turns reached, ending")
                         break
 
-                    # Generate and speak response
+                    # Generate and speak response (streaming LLM + sentence-level TTS)
                     llm_start_ts = time.time()
-                    response = await agent.generate_response(agent_text)
-                    llm_end_ts = time.time()
-                    print(f"[CallerAgent] Responding: {response}")
-
-                    tts_start_ts = time.time()
-                    await speak(agent, audio_source, response)
+                    response = await stream_response_and_speak(agent, audio_source, agent_text)
                     tts_end_ts = time.time()
+                    llm_end_ts = tts_end_ts  # Combined timing
+                    print(f"[CallerAgent] Responding: {response}")
                     turn_manager.on_self_speech_end()
-                    await agent.conv_manager.report_turn("caller", response)
+
+                    # Check for conversation end marker in streamed response
+                    if agent.conv_manager.check_end_marker(response):
+                        print("[CallerAgent] Detected [CONVERSATION_END] marker in response")
+                        agent.conv_manager.ended = True
+                        agent.conv_manager.end_reason = "goal_achieved"
 
                     # If conversation ended, notify the responder via data channel
                     if agent.conv_manager.ended:
@@ -505,6 +679,7 @@ async def run_caller_agent_in_room(
                     agent.latency_tracker.log_turn_latency()
 
                     # Report caller turn telemetry (self-reported, accurate timing)
+                    tts_start_ts = llm_start_ts  # Streaming: TTS starts as LLM streams
                     vad_start_ms = (vad_start_ts - session_start) * 1000
                     vad_end_ms = (vad_end_ts - session_start) * 1000
                     stt_start_ms = (stt_start_ts - session_start) * 1000
@@ -615,7 +790,13 @@ async def run_caller_agent(session_id: str, config: Config) -> None:
         print("[CallerAgent] Disconnected from room")
 
 
-async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, http_client: httpx.AsyncClient | None = None) -> str:
+async def transcribe_audio(
+    audio_data: bytes,
+    sample_rate: int,
+    config: Config,
+    http_client: httpx.AsyncClient | None = None,
+    context: str = "",
+) -> str:
     """
     Transcribe audio data using Freya STT (fal.ai).
 
@@ -624,6 +805,7 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
         sample_rate: Sample rate of the audio data
         config: Configuration with API keys
         http_client: Optional shared HTTP client
+        context: Previous conversation text for Whisper prompt context
 
     Returns:
         Transcribed text
@@ -632,25 +814,25 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
         return ""
 
     try:
-        pcm_data = audio_data
-
-        # Downsample to 16kHz for Whisper (trained on 16kHz audio)
-        if sample_rate != 16000:
-            from scipy.signal import resample as scipy_resample
-            samples_arr = np.frombuffer(pcm_data, dtype=np.int16)
-            target_len = int(len(samples_arr) * 16000 / sample_rate)
-            pcm_data = scipy_resample(samples_arr.astype(np.float64), target_len).astype(np.int16).tobytes()
-            sample_rate = 16000
-
-        # Convert to WAV format
+        # Send audio at native sample rate — Whisper handles resampling internally.
+        # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)  # 16-bit
             wav_file.setframerate(sample_rate)
-            wav_file.writeframes(pcm_data)
+            wav_file.writeframes(audio_data)
 
         wav_data = wav_buffer.getvalue()
+
+        # Build STT request params
+        stt_params = {
+            "model": "whisper-trt",
+            "language": "tr",
+            "response_format": "json",
+        }
+        if context:
+            stt_params["prompt"] = context
 
         # Send to Freya STT
         client = http_client or httpx.AsyncClient(timeout=30.0)
@@ -661,11 +843,7 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
                     "Authorization": f"Key {config.fal_api_key}",
                 },
                 files={"file": ("audio.wav", wav_data, "audio/wav")},
-                data={
-                    "model": "whisper-trt",
-                    "language": "tr",
-                    "response_format": "json",
-                },
+                data=stt_params,
                 timeout=30.0,
             )
             response.raise_for_status()
@@ -680,6 +858,64 @@ async def transcribe_audio(audio_data: bytes, sample_rate: int, config: Config, 
     except Exception as e:
         print(f"[CallerAgent] Transcription error: {e}")
         return ""
+
+
+async def correct_stt_with_llm(
+    raw_text: str,
+    context: str,
+    config: Config,
+    http_client: httpx.AsyncClient | None = None,
+) -> str:
+    """
+    Use LLM to fix garbled Turkish STT output.
+
+    TTS-generated speech is harder for STT to transcribe than real human speech.
+    This compensates for STT artifacts in the test infrastructure.
+    """
+    if not raw_text or len(raw_text) < 5:
+        return raw_text
+
+    try:
+        client = http_client or httpx.AsyncClient(timeout=10.0)
+        try:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {config.groq_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": config.stt_correction_model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Sen bir konuşma tanıma düzeltme asistanısın. Sana Türkçe konuşma tanıma (STT) çıktısı veriliyor. Bariz hataları düzelt: yanlış kelimeler, bölünmüş kelimeler, anlamsız ifadeler. Cümle yapısını ve anlamı koru. SADECE düzeltilmiş metni döndür, başka bir şey yazma.",
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Bağlam: {context}\n\nDüzelt: {raw_text}",
+                        },
+                    ],
+                    "max_tokens": 200,
+                    "temperature": 0.1,
+                },
+                timeout=10.0,
+            )
+            response.raise_for_status()
+            result = response.json()
+            if "choices" in result and result["choices"]:
+                corrected = result["choices"][0].get("message", {}).get("content", "").strip()
+                if corrected and len(corrected) > 3:
+                    if corrected != raw_text:
+                        print(f"[CallerAgent] STT corrected: '{raw_text}' → '{corrected}'")
+                    return corrected
+        finally:
+            if not http_client:
+                await client.aclose()
+    except Exception as e:
+        print(f"[CallerAgent] STT correction failed, using raw: {e}")
+
+    return raw_text
 
 
 async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agent: CallerAgent, target_rate: int = LIVEKIT_SAMPLE_RATE) -> int:

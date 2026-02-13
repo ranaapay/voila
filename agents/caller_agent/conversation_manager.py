@@ -25,6 +25,7 @@ class ConversationManager:
     max_turns: int
     api_url: str
     report_to_api: bool = False
+    http_client: httpx.AsyncClient | None = None
     turns: List[Turn] = field(default_factory=list)
     ended: bool = False
     end_reason: str = ""
@@ -72,7 +73,8 @@ class ConversationManager:
         # Report to API
         url = f"{self.api_url}/api/realtime/agent/transcript"
 
-        async with httpx.AsyncClient() as client:
+        client = self.http_client or httpx.AsyncClient(timeout=30.0)
+        try:
             response = await client.post(
                 url,
                 json={
@@ -96,6 +98,9 @@ class ConversationManager:
 
             response.raise_for_status()
             result = response.json()
+        finally:
+            if not self.http_client:
+                await client.aclose()
 
         # Check if conversation ended
         if result.get("status") == "ended":

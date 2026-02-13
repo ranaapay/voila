@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { agents } from "@/db/schema";
+import { agents, scenarios } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getSession } from "@/lib/realtime-voice";
 
@@ -47,6 +47,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Fetch scenario context for STT
+    let scenarioContext = "";
+    if (session.scenarioId) {
+      const scenario = await db.query.scenarios.findFirst({
+        where: eq(scenarios.id, session.scenarioId),
+      });
+      if (scenario) {
+        scenarioContext = `${scenario.goal || ""} ${scenario.initialMessage || ""}`.trim();
+      }
+    }
+
     return NextResponse.json({
       sessionId,
       agentId: agent.id,
@@ -56,6 +67,7 @@ export async function GET(request: NextRequest) {
       // Include room credentials for local agent to connect
       roomName: session.roomName,
       agentToken: session.agentToken,
+      scenarioContext,
     });
   } catch (error) {
     console.error("Failed to get agent config:", error);

@@ -82,10 +82,10 @@ KRİTİK TALİMATLAR - BUNLARA UYULMALI:
 
 6. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
 
-7. **Uygun şekilde bitir**: [CONVERSATION_END] kullan:
-   - Hedefin gerçekleştiğinde veya yeterince ilerlediğinde
-   - VEYA hedefe ulaşmanın açıkça imkansız olduğunda
-   - Kapanış yapıldığında ("teşekkürler", "iyi günler" gibi) doğal şekilde bitir
+7. **Bitirme kuralları**: [CONVERSATION_END] SADECE şu durumlarda kullan:
+   - Hedef TAMAMEN gerçekleştiğinde VE doğal bir vedalaşma yapıldığında
+   - VEYA temsilci açıkça yardım edemeyeceğini belirttiğinde
+   - Minimum 5 tur geçmeden ASLA kullanma
 
 8. **Karakter olarak kal** - yukarıda tanımlanan kişilik
 
