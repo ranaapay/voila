@@ -6,9 +6,8 @@ import { isR2Configured, getPresignedUrl, extractR2Key } from "@/lib/audio/r2-cl
 
 /**
  * GET /api/egress/[sessionId]/audio
- * Redirects to the egress recording URL.
- * If recordingUrl is already a public URL, redirects directly.
- * If it's a bare R2 key, generates a pre-signed URL.
+ * Proxies the egress recording audio to avoid CORS issues with WaveSurfer.
+ * Resolves the audio URL (public or pre-signed R2) and streams it through.
  */
 export async function GET(
   _req: NextRequest,
@@ -34,21 +33,44 @@ export async function GET(
     );
   }
 
-  // If it's already a public URL, redirect directly
+  // Resolve the audio URL
+  let audioUrl: string;
+
   if (session.recordingUrl.startsWith("http://") || session.recordingUrl.startsWith("https://")) {
-    return NextResponse.redirect(session.recordingUrl);
+    audioUrl = session.recordingUrl;
+  } else {
+    // Bare R2 key — generate a pre-signed URL
+    if (!isR2Configured()) {
+      return NextResponse.json(
+        { error: "R2 storage is not configured" },
+        { status: 503 }
+      );
+    }
+    const r2Key = extractR2Key(session.recordingUrl);
+    audioUrl = await getPresignedUrl(r2Key);
   }
 
-  // Otherwise it's a bare R2 key — generate a pre-signed URL
-  if (!isR2Configured()) {
+  // Proxy the audio through to avoid CORS issues with WaveSurfer
+  const upstream = await fetch(audioUrl);
+
+  if (!upstream.ok) {
     return NextResponse.json(
-      { error: "R2 storage is not configured" },
-      { status: 503 }
+      { error: `Failed to fetch recording: ${upstream.status}` },
+      { status: 502 }
     );
   }
 
-  const r2Key = extractR2Key(session.recordingUrl);
-  const presignedUrl = await getPresignedUrl(r2Key);
+  const contentType = upstream.headers.get("Content-Type") || "audio/ogg";
+  const contentLength = upstream.headers.get("Content-Length");
 
-  return NextResponse.redirect(presignedUrl);
+  const headers: Record<string, string> = {
+    "Content-Type": contentType,
+    "Cache-Control": "public, max-age=3600",
+  };
+
+  if (contentLength) {
+    headers["Content-Length"] = contentLength;
+  }
+
+  return new NextResponse(upstream.body, { headers });
 }

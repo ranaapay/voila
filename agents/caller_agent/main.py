@@ -1126,11 +1126,13 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agen
         samples = np.frombuffer(wav_data, dtype=np.int16)
         sample_rate = agent.tts_sample_rate
 
-    # Resample if needed (sinc interpolation for quality)
+    # Resample if needed (linear interpolation — no chunk-boundary artifacts)
     if sample_rate != target_rate:
-        from scipy.signal import resample
         target_length = int(len(samples) * target_rate / sample_rate)
-        samples = resample(samples.astype(np.float64), target_length).astype(np.int16)
+        x_old = np.arange(len(samples))
+        x_new = np.linspace(0, len(samples) - 1, target_length)
+        resampled = np.interp(x_new, x_old, samples.astype(np.float64))
+        samples = np.clip(resampled, -32768, 32767).astype(np.int16)
 
     # Push audio in chunks (20ms frames = 960 samples at 48kHz)
     frame_size = int(target_rate * 0.02)  # 20ms worth of samples

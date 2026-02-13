@@ -531,9 +531,11 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                         samples = np.frombuffer(audio_chunk, dtype=np.int16)
                         src_rate = TTS_SAMPLE_RATE
                     if src_rate != TARGET_RATE:
-                        from scipy.signal import resample
                         target_len = int(len(samples) * TARGET_RATE / src_rate)
-                        samples = resample(samples.astype(np.float64), target_len).astype(np.int16)
+                        x_old = np.arange(len(samples))
+                        x_new = np.linspace(0, len(samples) - 1, target_len)
+                        resampled = np.interp(x_new, x_old, samples.astype(np.float64))
+                        samples = np.clip(resampled, -32768, 32767).astype(np.int16)
                     for i in range(0, len(samples), FRAME_SIZE):
                         chunk = samples[i:i + FRAME_SIZE]
                         if len(chunk) < FRAME_SIZE:
