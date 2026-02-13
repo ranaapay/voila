@@ -47,11 +47,11 @@ export const livekitSessions = sqliteTable("livekit_sessions", {
   // Reference to conversation created after session ends (no FK to avoid circular import)
   conversationId: text("conversation_id"),
   errorMessage: text("error_message"),
-  // Track egress info (for STT streaming)
+  // Track egress info (for STT streaming and post-processing)
   egressIds: text("egress_ids", { mode: "json" })
     .$type<string[]>()
     .default([]),
-  // Room composite egress recording URL (merged audio of all participants)
+  // Room composite egress recording URL or R2 key (set after egress completes)
   recordingUrl: text("recording_url"),
   startedAt: integer("started_at", { mode: "timestamp" }),
   endedAt: integer("ended_at", { mode: "timestamp" }),
