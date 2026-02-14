@@ -22,13 +22,14 @@ export async function finalizeTestRun(testRunId: string): Promise<void> {
   // Count conversations by status
   const convos = await db
     .select({
-      completed: sql<number>`sum(case when ${conversations.status} = 'completed' then 1 else 0 end)`,
-      failed: sql<number>`sum(case when ${conversations.status} = 'failed' then 1 else 0 end)`,
+      completed: sql<number>`coalesce(sum(case when ${conversations.status} = 'completed' then 1 else 0 end), 0)`,
+      failed: sql<number>`coalesce(sum(case when ${conversations.status} = 'failed' then 1 else 0 end), 0)`,
     })
     .from(conversations)
     .where(eq(conversations.testRunId, testRunId));
 
-  const { completed, failed } = convos[0];
+  const completed = convos[0].completed ?? 0;
+  const failed = convos[0].failed ?? 0;
   const done = completed + failed;
 
   // Gather evaluation scores for completed conversations
