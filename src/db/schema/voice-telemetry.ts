@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
 import { livekitSessions } from "./livekit-sessions";
 import type { VoilaScoreResult } from "@/lib/evaluation/voila-score";
 
@@ -157,6 +157,10 @@ export const voiceTelemetry = sqliteTable("voice_telemetry", {
   voilaScore: text("voila_score", { mode: "json" })
     .$type<VoilaScoreResult | null>()
     .default(null),
+
+  // Session timing synchronization (for timeline alignment)
+  sessionStartReference: real("session_start_reference"),  // Wall-clock time of true session start (first agent to report)
+  sessionStartAgent: text("session_start_agent"),          // Which agent reported first ("caller_agent" or "support_agent")
 
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()

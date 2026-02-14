@@ -436,7 +436,13 @@ async def stream_response_and_speak(agent, audio_source, agent_message):
     return full_response
 
 
-async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
+async def report_telemetry(
+    session_id: str,
+    api_url: str,
+    turn_data: dict,
+    agent_session_start: float,
+    http_client: httpx.AsyncClient | None = None
+) -> None:
     """Report per-turn telemetry to Voila for Voila Score calculation."""
     url = f"{api_url}/api/realtime/telemetry"
     try:
@@ -444,7 +450,12 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_
         try:
             response = await client.post(
                 url,
-                json={"sessionId": session_id, "turnTelemetry": turn_data},
+                json={
+                    "sessionId": session_id,
+                    "turnTelemetry": turn_data,
+                    "agentId": "caller_agent",
+                    "agentSessionStart": agent_session_start,
+                },
                 timeout=10.0,
             )
             if response.status_code != 200:
@@ -718,7 +729,7 @@ async def run_caller_agent_in_room(
             "responseText": scenario.initial_message,
             "responseTokens": 0,
             "overlapWithPrevMs": 0, "gapFromPrevMs": 0, "wasInterruption": False,
-        }, http_client=agent.http_client)
+        }, session_start, http_client=agent.http_client)
         turn_index += 1
         prev_turn_end_ms = initial_end_ms
 
@@ -984,7 +995,13 @@ async def run_caller_agent_in_room(
                         # Success if we have response despite retries (partial recovery)
                         telemetry_dict["retrySucceeded"] = bool(agent_text) or bool(response)
 
-                    await report_telemetry(session_id, config.voila_api_url, telemetry_dict, http_client=agent.http_client)
+                    await report_telemetry(
+                        session_id,
+                        config.voila_api_url,
+                        telemetry_dict,
+                        session_start,
+                        http_client=agent.http_client
+                    )
                     turn_index += 1
                     prev_turn_end_ms = tts_end_ms
                     agent.latency_tracker.log_turn_latency(reset=True)

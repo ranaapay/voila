@@ -7,10 +7,18 @@ import { eq } from "drizzle-orm";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { sessionId, turnTelemetry: turnData, sessionTelemetry: sessionData } = body as {
+    const {
+      sessionId,
+      turnTelemetry: turnData,
+      sessionTelemetry: sessionData,
+      agentId,
+      agentSessionStart,
+    } = body as {
       sessionId?: string;
       turnTelemetry?: TurnTelemetry;
       sessionTelemetry?: SessionTelemetry;
+      agentId?: string;
+      agentSessionStart?: number;
     };
 
     if (!sessionId) {
@@ -26,23 +34,50 @@ export async function POST(request: NextRequest) {
     });
 
     if (!existing) {
-      // Create new record
+      // First agent to report - use their session_start as true zero
       const [record] = await db
         .insert(voiceTelemetry)
         .values({
           sessionId,
           turnTelemetry: turnData ? [turnData] : [],
           sessionTelemetry: sessionData ?? null,
+          sessionStartReference: agentSessionStart ?? null,  // Store true session start (wall-clock time)
+          sessionStartAgent: agentId ?? null,                 // Which agent reported first
         })
         .returning({ id: voiceTelemetry.id });
 
       return NextResponse.json({ success: true, id: record.id });
     }
 
+    // Subsequent agent - normalize timestamps to session zero
+    let normalizedTurn = turnData;
+
+    if (turnData && agentSessionStart && existing.sessionStartReference) {
+      const sessionZero = existing.sessionStartReference as number;
+      const timeOffset = (agentSessionStart - sessionZero) * 1000;  // Convert to ms
+
+      // Adjust all timestamps by the offset
+      normalizedTurn = {
+        ...turnData,
+        vadStartMs: turnData.vadStartMs + timeOffset,
+        vadEndMs: turnData.vadEndMs + timeOffset,
+        sttStartMs: turnData.sttStartMs + timeOffset,
+        sttEndMs: turnData.sttEndMs + timeOffset,
+        llmStartMs: turnData.llmStartMs + timeOffset,
+        llmFirstTokenMs: turnData.llmFirstTokenMs + timeOffset,
+        llmEndMs: turnData.llmEndMs + timeOffset,
+        ttsStartMs: turnData.ttsStartMs + timeOffset,
+        ttsFirstChunkMs: turnData.ttsFirstChunkMs + timeOffset,
+        ttsEndMs: turnData.ttsEndMs + timeOffset,
+        playbackStartMs: turnData.playbackStartMs + timeOffset,
+        playbackEndMs: turnData.playbackEndMs + timeOffset,
+      };
+    }
+
     // Update existing record
     const existingTurns = (existing.turnTelemetry as TurnTelemetry[]) ?? [];
-    const updatedTurns = turnData
-      ? [...existingTurns, turnData]
+    const updatedTurns = normalizedTurn
+      ? [...existingTurns, normalizedTurn]
       : existingTurns;
 
     const [record] = await db

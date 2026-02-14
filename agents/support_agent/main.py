@@ -560,7 +560,13 @@ async def report_turn(session_id: str, api_url: str, role: str, content: str, ht
         return {"status": "error", "reason": str(e)}
 
 
-async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_client: httpx.AsyncClient | None = None) -> None:
+async def report_telemetry(
+    session_id: str,
+    api_url: str,
+    turn_data: dict,
+    agent_session_start: float,
+    http_client: httpx.AsyncClient | None = None
+) -> None:
     """Report per-turn telemetry to Voila for Voila Score calculation."""
     url = f"{api_url}/api/realtime/telemetry"
     try:
@@ -568,7 +574,12 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_
         try:
             response = await client.post(
                 url,
-                json={"sessionId": session_id, "turnTelemetry": turn_data},
+                json={
+                    "sessionId": session_id,
+                    "turnTelemetry": turn_data,
+                    "agentId": "support_agent",
+                    "agentSessionStart": agent_session_start,
+                },
                 timeout=10.0,
             )
             if response.status_code != 200:
@@ -1172,7 +1183,13 @@ async def run_responder_agent_in_room(
                         # Success if we have response despite retries (partial recovery)
                         telemetry_dict["retrySucceeded"] = bool(caller_text) or bool(response)
 
-                    await report_telemetry(session_id, config["voila_api_url"], telemetry_dict, http_client=agent.http_client)
+                    await report_telemetry(
+                        session_id,
+                        config["voila_api_url"],
+                        telemetry_dict,
+                        session_start,
+                        http_client=agent.http_client
+                    )
                     turn_index += 1
                     prev_turn_end_ms = playback_end_ms
 
