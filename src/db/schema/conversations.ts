@@ -1,7 +1,6 @@
 import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
 import { testRuns } from "./test-runs";
 import { scenarios } from "./scenarios";
-import { audioUploads } from "./audio-uploads";
 import { agents } from "./agents";
 
 export interface TranscriptTurn {
@@ -24,19 +23,13 @@ export const conversations = sqliteTable("conversations", {
   agentId: text("agent_id").references(() => agents.id, {
     onDelete: "set null",
   }),
-  audioUploadId: text("audio_upload_id").references(() => audioUploads.id, {
-    onDelete: "set null",
-  }),
-  source: text("source", { enum: ["simulation", "upload", "import", "livekit"] })
+  source: text("source", { enum: ["simulation", "import"] })
     .notNull()
     .default("simulation"),
-  // Reference to LiveKit session (no FK to avoid circular import)
-  livekitSessionId: text("livekit_session_id"),
   metadata: text("metadata", { mode: "json" }).$type<{
     externalId?: string;
     tags?: string[];
   }>(),
-  audioFeatures: text("audio_features", { mode: "json" }),
   status: text("status", {
     enum: ["pending", "running", "completed", "failed"],
   })
@@ -57,7 +50,5 @@ export const conversations = sqliteTable("conversations", {
   index("conversations_test_run_id_idx").on(table.testRunId),
   index("conversations_source_idx").on(table.source),
   index("conversations_agent_id_idx").on(table.agentId),
-  index("conversations_audio_upload_id_idx").on(table.audioUploadId),
-  index("conversations_livekit_session_id_idx").on(table.livekitSessionId),
   index("conversations_created_at_idx").on(table.createdAt),
 ]));

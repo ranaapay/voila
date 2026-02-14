@@ -5,6 +5,7 @@ import {
   testRuns,
   testRunScenarios,
   agents,
+  agentVersions,
 } from "@/db/schema";
 import { eq, desc, and, lt, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -73,20 +74,25 @@ export async function createTestRun(formData: FormData) {
   const name = formData.get("name") as string;
   const agentId = formData.get("agentId") as string;
   const scenarioIds = formData.getAll("scenarioIds") as string[];
-  // livekitAgentName is optional now - both agents run locally
-  const livekitAgentName = (formData.get("livekitAgentName") as string) || "local-agents";
 
   if (!name || !agentId || scenarioIds.length === 0) {
     redirect("/runs/new?error=Name%2C+agent%2C+and+at+least+one+scenario+are+required");
   }
+
+  // Look up the latest agent version
+  const [latestVersion] = await db
+    .select({ id: agentVersions.id })
+    .from(agentVersions)
+    .where(eq(agentVersions.agentId, agentId))
+    .orderBy(desc(agentVersions.version))
+    .limit(1);
 
   const [run] = await db
     .insert(testRuns)
     .values({
       name,
       agentId,
-      mode: "voice",
-      livekitAgentName,
+      agentVersionId: latestVersion?.id ?? null,
       status: "pending",
       totalConversations: scenarioIds.length,
     })

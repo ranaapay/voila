@@ -26,7 +26,10 @@ export async function createScenario(formData: FormData) {
     .map((t) => t.trim())
     .filter(Boolean);
 
+  const agentId = (formData.get("agentId") as string) || undefined;
+
   const raw = {
+    agentId,
     name: formData.get("name") as string,
     description: (formData.get("description") as string) || undefined,
     personaDescription: formData.get("personaDescription") as string,
@@ -43,6 +46,12 @@ export async function createScenario(formData: FormData) {
   }
 
   await db.insert(scenarios).values(parsed.data);
+
+  if (agentId) {
+    revalidatePath(`/agents/${agentId}`);
+    redirect(`/agents/${agentId}?tab=scenarios`);
+  }
+
   revalidatePath("/scenarios");
   redirect("/scenarios");
 }
@@ -70,10 +79,22 @@ export async function updateScenario(id: string, formData: FormData) {
     return { error: parsed.error.flatten().fieldErrors };
   }
 
+  // Get existing scenario to preserve agentId
+  const existing = await db.query.scenarios.findFirst({
+    where: eq(scenarios.id, id),
+    columns: { agentId: true },
+  });
+
   await db
     .update(scenarios)
-    .set({ ...parsed.data, updatedAt: new Date() })
+    .set({ ...parsed.data, agentId: existing?.agentId, updatedAt: new Date() })
     .where(eq(scenarios.id, id));
+
+  const agentId = existing?.agentId;
+  if (agentId) {
+    revalidatePath(`/agents/${agentId}`);
+    redirect(`/agents/${agentId}?tab=scenarios`);
+  }
 
   revalidatePath("/scenarios");
   revalidatePath(`/scenarios/${id}`);
@@ -81,7 +102,20 @@ export async function updateScenario(id: string, formData: FormData) {
 }
 
 export async function deleteScenario(id: string) {
+  const existing = await db.query.scenarios.findFirst({
+    where: eq(scenarios.id, id),
+    columns: { agentId: true },
+  });
+
+  const agentId = existing?.agentId;
+
   await db.delete(scenarios).where(eq(scenarios.id, id));
+
+  if (agentId) {
+    revalidatePath(`/agents/${agentId}`);
+    redirect(`/agents/${agentId}?tab=scenarios`);
+  }
+
   revalidatePath("/scenarios");
   redirect("/scenarios");
 }

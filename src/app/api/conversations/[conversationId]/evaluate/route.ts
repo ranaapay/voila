@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
-import { conversations, evaluations, evaluationScores, metrics, agents } from "@/db/schema";
+import { conversations, evaluations, evaluationScores, agents } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { evaluateConversation } from "@/lib/evaluation/engine";
-import type { AudioFeatures } from "@/lib/audio/features";
 
 /**
  * POST /api/conversations/[conversationId]/evaluate
  *
  * Evaluates a conversation using all configured metrics.
- * If audioFeatures exist, voice metrics (including interruption tracking) are evaluated.
  */
 export async function POST(
   request: NextRequest,
@@ -62,11 +60,6 @@ export async function POST(
     // Parse transcript
     const transcript = conversation.transcript as Array<{ role: string; content: string }>;
 
-    // Parse audioFeatures if available
-    const audioFeatures = conversation.audioFeatures
-      ? (conversation.audioFeatures as AudioFeatures)
-      : undefined;
-
     // Run evaluation
     const result = await evaluateConversation({
       transcript,
@@ -75,9 +68,7 @@ export async function POST(
         name: m.name,
         rubric: m.rubric,
         scoreRange: 10,
-        category: m.category as "content" | "voice",
       })),
-      audioFeatures,
       passThreshold: 6,
     });
 
@@ -122,15 +113,6 @@ export async function POST(
         reasoning: score.reasoning,
         normalizedScore: (score.score / score.maxScore) * 10,
       })),
-      interruptions: audioFeatures
-        ? {
-            agentInterrupted: audioFeatures.agentInterruptedCount,
-            callerInterrupted: audioFeatures.callerInterruptedCount,
-            total: audioFeatures.totalInterruptions,
-            agentInterruptionRate: `${(audioFeatures.agentInterruptionRate * 100).toFixed(1)}%`,
-            turnTakingScore: result.scores.find((s) => s.metricName === "Turn-Taking Quality")?.score,
-          }
-        : null,
     });
   } catch (error) {
     console.error("Evaluation error:", error);

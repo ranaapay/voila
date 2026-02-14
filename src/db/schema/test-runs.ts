@@ -1,5 +1,6 @@
 import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
 import { agents } from "./agents";
+import { agentVersions } from "./agent-versions";
 
 export const testRuns = sqliteTable("test_runs", {
   id: text("id")
@@ -9,15 +10,12 @@ export const testRuns = sqliteTable("test_runs", {
   agentId: text("agent_id")
     .notNull()
     .references(() => agents.id, { onDelete: "cascade" }),
+  agentVersionId: text("agent_version_id").references(() => agentVersions.id, { onDelete: "set null" }),
   status: text("status", {
     enum: ["pending", "running", "completed", "failed"],
   })
     .notNull()
     .default("pending"),
-  mode: text("mode", { enum: ["simulation", "voice"] })
-    .notNull()
-    .default("simulation"),
-  livekitAgentName: text("livekit_agent_name"),
   totalConversations: integer("total_conversations").notNull().default(0),
   completedConversations: integer("completed_conversations")
     .notNull()

@@ -8,7 +8,7 @@ export const metrics = sqliteTable("metrics", {
   description: text("description"),
   rubric: text("rubric").notNull(),
   scoreRange: integer("score_range").notNull().default(10),
-  category: text("category", { enum: ["content", "voice"] })
+  category: text("category", { enum: ["content"] })
     .notNull()
     .default("content"),
   isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),

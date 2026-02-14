@@ -10,26 +10,35 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScenarioSelector } from "@/components/runs/scenario-selector";
-import { getAgents } from "../../agents/actions";
+import { getAgents, getScenariosForAgent } from "../../agents/actions";
 import { getScenarios } from "../../scenarios/actions";
 import { createTestRun } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewRunPage() {
+export default async function NewRunPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ agentId?: string }>;
+}) {
+  const { agentId: preselectedAgentId } = await searchParams;
   const agents = await getAgents();
-  const scenarios = await getScenarios();
+
+  // If an agent is pre-selected, fetch only that agent's scenarios; otherwise fetch all
+  const scenarios = preselectedAgentId
+    ? await getScenariosForAgent(preselectedAgentId)
+    : await getScenarios();
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Create Voice Test</h1>
+      <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Create Test Run</h1>
       <p className="mt-2 mb-6 text-[#666]">
-        Test your LiveKit voice agent with different scenarios and personas.
+        Test your agent with different scenarios and personas.
       </p>
 
       <Card>
         <CardHeader>
-          <CardTitle>New Voice Test</CardTitle>
+          <CardTitle>New Test Run</CardTitle>
         </CardHeader>
         <CardContent>
           <form action={createTestRun} className="space-y-6">
@@ -43,14 +52,6 @@ export default async function NewRunPage() {
               />
             </div>
 
-            <div className="rounded-md border border-blue-500/50 bg-blue-500/10 p-3 text-sm text-blue-600 dark:text-blue-400">
-              <p className="font-medium">Local Voice Testing</p>
-              <p className="text-xs mt-1 opacity-80">
-                Both support and caller agents run locally using Freya TTS streaming.
-                No LiveKit Cloud agent dispatch required.
-              </p>
-            </div>
-
             <div className="space-y-2">
               <Label htmlFor="agentId">Agent (Test Persona)</Label>
               {agents.length === 0 ? (
@@ -58,7 +59,7 @@ export default async function NewRunPage() {
                   No agents found. Create an agent first.
                 </p>
               ) : (
-                <Select name="agentId" required>
+                <Select name="agentId" required defaultValue={preselectedAgentId}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select an agent" />
                   </SelectTrigger>
@@ -84,14 +85,12 @@ export default async function NewRunPage() {
               )}
             </div>
 
-            <input type="hidden" name="mode" value="voice" />
-
             <Button
               type="submit"
               className="w-full"
               disabled={agents.length === 0 || scenarios.length === 0}
             >
-              Create Voice Test Run
+              Create Test Run
             </Button>
           </form>
         </CardContent>

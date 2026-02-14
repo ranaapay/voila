@@ -7,7 +7,6 @@ interface Score {
   score: number;
   reasoning: string | null;
   maxScore: number;
-  category?: "content" | "voice";
 }
 
 interface ScorePanelProps {
@@ -42,10 +41,6 @@ function ScoreItem({ score }: { score: Score }) {
 }
 
 export function ScorePanel({ passFail, scores }: ScorePanelProps) {
-  const hasCategories = scores.some((s) => s.category);
-  const contentScores = scores.filter((s) => s.category !== "voice");
-  const voiceScores = scores.filter((s) => s.category === "voice");
-
   return (
     <div className="glass-bezel space-y-5">
       <div className="flex items-center justify-between">
@@ -58,33 +53,11 @@ export function ScorePanel({ passFail, scores }: ScorePanelProps) {
         )}
       </div>
 
-      {hasCategories && voiceScores.length > 0 ? (
-        <div className="space-y-5">
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
-              Content Scores
-            </p>
-            {contentScores.map((score, i) => (
-              <ScoreItem key={i} score={score} />
-            ))}
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
-              Voice Scores
-            </p>
-            {voiceScores.map((score, i) => (
-              <ScoreItem key={i} score={score} />
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {scores.map((score, i) => (
-            <ScoreItem key={i} score={score} />
-          ))}
-        </div>
-      )}
+      <div className="space-y-2">
+        {scores.map((score, i) => (
+          <ScoreItem key={i} score={score} />
+        ))}
+      </div>
     </div>
   );
 }

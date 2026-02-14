@@ -1,7 +1,13 @@
 import { generateWithFal } from "@/lib/llm/client";
 import { judgeModel } from "@/lib/llm/models";
 import { retryWithBackoff } from "@/lib/llm/retry";
-import type { LLMJudgeScores } from "@/lib/evaluation/voila-score";
+
+interface LLMJudgeScores {
+  taskSuccess: number;
+  errorRecovery: number;
+  languageQuality: number;
+  empathy: number;
+}
 
 /**
  * Turkish LLM judge prompts for 4 evaluation dimensions.

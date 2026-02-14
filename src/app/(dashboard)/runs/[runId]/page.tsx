@@ -4,12 +4,10 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { ConversationTable } from "@/components/runs/conversation-table";
-import { VoiceRunContent } from "@/components/voice/voice-run-content";
 import { LcdPanel } from "@/components/hardware/lcd-panel";
 import { LedIndicator } from "@/components/hardware/led-indicator";
 import { GlassCard } from "@/components/hardware/glass-card";
 import { getTestRun, getRunRegression } from "../actions";
-import { getSessionsForTestRun } from "@/lib/realtime-voice";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 
@@ -25,17 +23,7 @@ export default async function RunDetailPage({
     notFound();
   }
 
-  const isRunning = run.status === "running";
-  const isPending = run.status === "pending";
   const regression = run.status === "completed" ? await getRunRegression(runId) : null;
-
-  // Fetch voice sessions
-  const voiceSessions = await getSessionsForTestRun(runId);
-
-  // Get scenarios for this run
-  const runScenarios = run.testRunScenarios
-    .map((trs) => trs.scenario)
-    .filter((s): s is NonNullable<typeof s> => s !== null);
 
   return (
     <div className="space-y-6">
@@ -43,7 +31,7 @@ export default async function RunDetailPage({
         <div>
           <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">{run.name}</h1>
           <p className="mt-2 text-[#666]">
-            Testing: {run.livekitAgentName ?? "Unknown agent"} | Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})
+            Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})
           </p>
         </div>
         <LedIndicator
@@ -59,36 +47,6 @@ export default async function RunDetailPage({
           label={run.status}
         />
       </div>
-
-      {/* Voice test content */}
-      {(isPending || isRunning) && (
-        <VoiceRunContent
-          testRunId={runId}
-          agentId={run.agentId}
-          scenarios={runScenarios.map((s) => ({ id: s.id, name: s.name }))}
-          sessions={voiceSessions.map((s) => ({
-            id: s.id,
-            scenarioId: s.scenarioId,
-            roomName: s.roomName,
-            status: s.status as "pending" | "connecting" | "active" | "ended" | "failed",
-            agentConnectionUrl: s.agentConnectionUrl,
-            agentToken: s.agentToken,
-            turnCount: s.turnCount,
-            liveTranscript: (s.liveTranscript as Array<{
-              role: "caller" | "agent";
-              content: string;
-              timestamp: string;
-            }>) || [],
-            conversationId: s.conversationId,
-            errorMessage: s.errorMessage,
-            dispatchedAgentName: s.dispatchedAgentName,
-            dispatchId: s.dispatchId,
-            dispatchError: s.dispatchError,
-            callerAgentSpawned: s.callerAgentSpawned,
-            callerAgentError: s.callerAgentError,
-          }))}
-        />
-      )}
 
       {regression && (
         <Card className="border-destructive/50 bg-destructive/5">

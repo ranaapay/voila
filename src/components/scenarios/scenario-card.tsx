@@ -12,11 +12,12 @@ interface ScenarioCardProps {
     maxTurns: number;
     tags: string[] | null;
   };
+  hrefOverride?: string;
 }
 
-export function ScenarioCard({ scenario }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, hrefOverride }: ScenarioCardProps) {
   return (
-    <Link href={`/scenarios/${scenario.id}`}>
+    <Link href={hrefOverride ?? `/scenarios/${scenario.id}`}>
       <RackModule className="cursor-pointer">
         <RackModuleHeader>
           <div className="flex items-center gap-3">

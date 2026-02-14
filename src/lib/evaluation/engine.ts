@@ -1,16 +1,13 @@
 import { generateWithFal } from "@/lib/llm/client";
 import { judgeModel } from "@/lib/llm/models";
 import { buildJudgePrompt } from "./judge-prompt";
-import { buildVoiceJudgePrompt } from "./voice-judge-prompt";
 import { retryWithBackoff } from "@/lib/llm/retry";
 import { calculateCost } from "@/lib/simulation/cost-tracker";
-import type { AudioFeatures } from "@/lib/audio/features";
 
 export interface MetricInput {
   name: string;
   rubric: string;
   scoreRange: number;
-  category?: "content" | "voice";
 }
 
 export interface MetricScore {
@@ -119,59 +116,8 @@ async function evaluateMetric(params: {
 }
 
 /**
- * Evaluate a single voice metric for a conversation using audio features.
- */
-async function evaluateVoiceMetric(params: {
-  transcript: Array<{ role: string; content: string }>;
-  agentSystemPrompt: string;
-  metric: MetricInput;
-  audioFeatures: AudioFeatures;
-}): Promise<MetricScore> {
-  try {
-    const prompt = buildVoiceJudgePrompt({
-      agentSystemPrompt: params.agentSystemPrompt,
-      transcript: params.transcript,
-      metricName: params.metric.name,
-      metricRubric: params.metric.rubric,
-      scoreRange: params.metric.scoreRange,
-      audioFeatures: params.audioFeatures,
-    });
-
-    const result = await retryWithBackoff(() =>
-      generateWithFal({
-        model: judgeModel,
-        prompt,
-        temperature: 0,
-      })
-    );
-
-    const parsed = parseJudgeResponse(result.text);
-    const score = Math.max(1, Math.min(params.metric.scoreRange, parsed.score));
-
-    return {
-      metricName: params.metric.name,
-      score,
-      reasoning: parsed.reasoning,
-      maxScore: params.metric.scoreRange,
-      inputTokens: result.usage.promptTokens,
-      outputTokens: result.usage.completionTokens,
-    };
-  } catch (error) {
-    return {
-      metricName: params.metric.name,
-      score: 0,
-      reasoning: `Voice evaluation failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-      maxScore: params.metric.scoreRange,
-      inputTokens: 0,
-      outputTokens: 0,
-    };
-  }
-}
-
-/**
  * Evaluate a conversation across all metrics in parallel.
  * Returns overall score (average), pass/fail, and per-metric scores.
- * When audioFeatures is provided, voice metrics are also evaluated.
  */
 export async function evaluateConversation(params: {
   transcript: Array<{ role: string; content: string }>;
@@ -182,20 +128,11 @@ export async function evaluateConversation(params: {
     successCriteria: string | null;
   };
   metrics: MetricInput[];
-  audioFeatures?: AudioFeatures;
   passThreshold?: number;
 }): Promise<EvaluationResult> {
-  // Split metrics by category
-  const contentMetrics = params.metrics.filter(
-    (m) => m.category !== "voice"
-  );
-  const voiceMetrics = params.metrics.filter(
-    (m) => m.category === "voice"
-  );
-
-  // Evaluate content metrics in parallel
-  const contentScoresPromise = Promise.all(
-    contentMetrics.map((metric) =>
+  // Evaluate all metrics in parallel
+  const scores = await Promise.all(
+    params.metrics.map((metric) =>
       evaluateMetric({
         transcript: params.transcript,
         agentSystemPrompt: params.agentSystemPrompt,
@@ -204,28 +141,6 @@ export async function evaluateConversation(params: {
       })
     )
   );
-
-  // Evaluate voice metrics in parallel (only if audioFeatures provided)
-  const voiceScoresPromise =
-    params.audioFeatures && voiceMetrics.length > 0
-      ? Promise.all(
-          voiceMetrics.map((metric) =>
-            evaluateVoiceMetric({
-              transcript: params.transcript,
-              agentSystemPrompt: params.agentSystemPrompt,
-              metric,
-              audioFeatures: params.audioFeatures!,
-            })
-          )
-        )
-      : Promise.resolve([]);
-
-  const [contentScores, voiceScores] = await Promise.all([
-    contentScoresPromise,
-    voiceScoresPromise,
-  ]);
-
-  const scores = [...contentScores, ...voiceScores];
 
   // Include all scores in normalization - 0s contribute 0 naturally
   const normalizedScores = scores.map((s) => (s.score / s.maxScore) * 10);

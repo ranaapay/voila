@@ -13,15 +13,12 @@ import {
 
 interface ConversationItem {
   id: string;
-  source: "upload" | "import" | "livekit";
-  fileName: string | null;
+  source: "simulation" | "import";
   agentName: string | null;
-  durationMs: number | null;
   overallScore: number | null;
   passFail: boolean | null;
   turnCount: number;
   createdAt: string; // ISO string for serialization
-  audioUploadId: string | null;
 }
 
 function formatDate(iso: string): string {
@@ -98,18 +95,10 @@ export function UploadedConversationList({
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-sm truncate max-w-[60%]">
-                      {convo.source === "import"
-                        ? (convo.agentName ?? "Imported")
-                        : convo.source === "livekit"
-                          ? (convo.agentName ?? "Voice Test")
-                          : (convo.fileName ?? "Unknown")}
+                      {convo.agentName ?? "Imported"}
                     </span>
                     <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                      {convo.source === "import"
-                        ? "API"
-                        : convo.source === "livekit"
-                          ? "Voice"
-                          : "Audio"}
+                      API
                     </Badge>
                   </div>
 
