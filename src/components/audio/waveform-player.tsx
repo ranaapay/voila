@@ -2,7 +2,6 @@
 
 import { useRef, useCallback, useEffect, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
-import { cn } from "@/lib/utils";
 import type { TurnTelemetry } from "@/db/schema/voice-telemetry";
 
 interface WaveformPlayerProps {
@@ -17,30 +16,115 @@ function formatTime(seconds: number) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
-export function WaveformPlayer({ audioUrl, turns, totalDurationMs }: WaveformPlayerProps) {
+// Bar dimensions
+const BAR_WIDTH = 3;
+const BAR_GAP = 2;
+const BAR_RADIUS = 2;
+
+function getSpeakerAtTime(
+  timeMs: number,
+  turns: TurnTelemetry[],
+): "caller" | "agent" | null {
+  for (const turn of turns) {
+    if (timeMs >= turn.vadStartMs && timeMs <= turn.vadEndMs) {
+      return turn.speaker as "caller" | "agent";
+    }
+  }
+  return null;
+}
+
+function createSpeakerRenderFunction(
+  turns: TurnTelemetry[],
+  totalDurationMs: number,
+) {
+  return (
+    peaks: (Float32Array | number[])[],
+    ctx: CanvasRenderingContext2D,
+  ) => {
+    const { width, height } = ctx.canvas;
+    const isProgress = ctx.canvas.getAttribute("part") === "progress";
+
+    const channel = peaks[0];
+    const len = channel.length;
+    const step = BAR_WIDTH + BAR_GAP;
+    const halfH = height / 2;
+
+    // Wave canvas = dimmer (unplayed), progress canvas = brighter (played)
+    const callerColor = isProgress
+      ? "rgba(96, 165, 250, 0.85)"
+      : "rgba(96, 165, 250, 0.35)";
+    const agentColor = isProgress
+      ? "rgba(74, 222, 128, 0.85)"
+      : "rgba(74, 222, 128, 0.35)";
+    const silenceColor = isProgress
+      ? "rgba(255, 255, 255, 0.55)"
+      : "rgba(255, 255, 255, 0.15)";
+
+    ctx.clearRect(0, 0, width, height);
+
+    for (let x = 0; x < width; x += step) {
+      const idx = Math.floor((x / width) * len);
+      const peak = Math.abs(Number(channel[idx]) || 0);
+      const barH = Math.max(1, peak * halfH);
+
+      const timeMs = (x / width) * totalDurationMs;
+      const speaker = getSpeakerAtTime(timeMs, turns);
+
+      if (speaker === "caller") {
+        ctx.fillStyle = callerColor;
+      } else if (speaker === "agent") {
+        ctx.fillStyle = agentColor;
+      } else {
+        ctx.fillStyle = silenceColor;
+      }
+
+      ctx.beginPath();
+      ctx.roundRect(x, halfH - barH, BAR_WIDTH, barH * 2, BAR_RADIUS);
+      ctx.fill();
+    }
+  };
+}
+
+export function WaveformPlayer({
+  audioUrl,
+  turns,
+  totalDurationMs,
+}: WaveformPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wavesurferRef = useRef<WaveSurfer | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
+  const hasTurns =
+    turns && turns.length > 0 && totalDurationMs && totalDurationMs > 0;
+
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const ws = WaveSurfer.create({
+    const baseOptions = {
       container: containerRef.current,
       url: audioUrl,
-      waveColor: "rgba(255, 255, 255, 0.2)",
-      progressColor: "rgba(255, 255, 255, 0.55)",
       cursorColor: "#ff3333",
       cursorWidth: 2,
-      barWidth: 3,
-      barGap: 2,
-      barRadius: 2,
       height: 48,
       normalize: true,
       dragToSeek: true,
-    });
+    };
+
+    const ws = hasTurns
+      ? WaveSurfer.create({
+          ...baseOptions,
+          renderFunction: createSpeakerRenderFunction(turns, totalDurationMs),
+        })
+      : WaveSurfer.create({
+          ...baseOptions,
+          waveColor: "rgba(255, 255, 255, 0.2)",
+          progressColor: "rgba(255, 255, 255, 0.55)",
+          barWidth: BAR_WIDTH,
+          barGap: BAR_GAP,
+          barRadius: BAR_RADIUS,
+        });
 
     ws.on("ready", () => setDuration(ws.getDuration()));
     ws.on("play", () => setIsPlaying(true));
@@ -52,13 +136,11 @@ export function WaveformPlayer({ audioUrl, turns, totalDurationMs }: WaveformPla
     return () => {
       ws.destroy();
     };
-  }, [audioUrl]);
+  }, [audioUrl, hasTurns, turns, totalDurationMs]);
 
   const handlePlayPause = useCallback(() => {
     wavesurferRef.current?.playPause();
   }, []);
-
-  const hasTurns = turns && turns.length > 0 && totalDurationMs && totalDurationMs > 0;
 
   return (
     <div className="space-y-2">
@@ -70,46 +152,30 @@ export function WaveformPlayer({ audioUrl, turns, totalDurationMs }: WaveformPla
           aria-label={isPlaying ? "Pause" : "Play"}
         >
           {isPlaying ? (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            >
               <rect x="6" y="4" width="4" height="16" rx="1" />
               <rect x="14" y="4" width="4" height="16" rx="1" />
             </svg>
           ) : (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            >
               <path d="M8 5v14l11-7z" />
             </svg>
           )}
         </button>
 
-        {/* Waveform with timeline behind */}
+        {/* Waveform */}
         <div className="relative flex-1 min-w-0">
-          {/* Timeline segments layer (behind) */}
-          {hasTurns && (
-            <div className="absolute inset-x-0 bottom-0 h-[3px] rounded overflow-hidden z-[2]">
-              {turns.map((turn) => {
-                const left = (turn.vadStartMs / totalDurationMs) * 100;
-                const width = ((turn.vadEndMs - turn.vadStartMs) / totalDurationMs) * 100;
-                return (
-                  <div
-                    key={turn.turnIndex}
-                    className={cn(
-                      "absolute top-0 h-full rounded-sm",
-                      turn.speaker === "caller"
-                        ? "bg-blue-500/70"
-                        : "bg-green-500/70"
-                    )}
-                    style={{
-                      left: `${left}%`,
-                      width: `${Math.max(width, 0.5)}%`,
-                    }}
-                  />
-                );
-              })}
-            </div>
-          )}
-
-          {/* Waveform layer (on top) */}
-          <div ref={containerRef} className="waveform-container relative z-[1]" />
+          <div ref={containerRef} className="waveform-container" />
         </div>
 
         {/* Time */}
@@ -124,12 +190,19 @@ export function WaveformPlayer({ audioUrl, turns, totalDurationMs }: WaveformPla
       {hasTurns && (
         <div className="flex items-center gap-4 text-[10px] ml-[44px]">
           <div className="flex items-center gap-1.5">
-            <div className="led led-active !bg-blue-500" style={{ boxShadow: "0 0 8px rgba(59, 130, 246, 0.6)" }} />
-            <span className="text-[#666] font-semibold tracking-[0.5px]">CALLER</span>
+            <div
+              className="led led-active !bg-blue-500"
+              style={{ boxShadow: "0 0 8px rgba(59, 130, 246, 0.6)" }}
+            />
+            <span className="text-[#666] font-semibold tracking-[0.5px]">
+              CALLER
+            </span>
           </div>
           <div className="flex items-center gap-1.5">
             <div className="led led-active" />
-            <span className="text-[#666] font-semibold tracking-[0.5px]">AGENT</span>
+            <span className="text-[#666] font-semibold tracking-[0.5px]">
+              AGENT
+            </span>
           </div>
         </div>
       )}
