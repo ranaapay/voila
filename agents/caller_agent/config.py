@@ -25,7 +25,7 @@ class Config:
     google_api_key: str = ""
 
     # Fields with defaults must come last
-    llm_model: str = "gpt-4o"
+    llm_model: str = "gpt-4o-mini"
     stt_correction_model: str = "gemini-2.0-flash"
     fal_tts_model: str = "freya-mypsdi253hbk/freya-tts/stream"  # Freya TTS streaming (hackathon required)
 
@@ -41,7 +41,7 @@ class Config:
             openai_api_key=os.environ.get("OPENAI_API_KEY", ""),
             groq_api_key=os.environ.get("GROQ_API_KEY", ""),
             google_api_key=os.environ.get("GOOGLE_API_KEY", ""),
-            llm_model=os.environ.get("LLM_MODEL", "gpt-4o"),
+            llm_model=os.environ.get("LLM_MODEL", "gpt-4o-mini"),
             stt_correction_model=os.environ.get("STT_CORRECTION_MODEL", "gemini-2.0-flash"),
             fal_tts_model=os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
         )

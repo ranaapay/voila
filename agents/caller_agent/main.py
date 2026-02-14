@@ -215,7 +215,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 60,
+                "max_tokens": 40,
                 "temperature": 0.7,
             },
         )
@@ -280,7 +280,7 @@ class CallerAgent:
             json={
                 "model": self.config.llm_model,
                 "messages": messages,
-                "max_tokens": 70,
+                "max_tokens": 40,
                 "temperature": 0.7,
                 "stream": True,
             },
@@ -601,7 +601,7 @@ async def run_caller_agent_in_room(
     print("[CallerAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="caller", post_silence_wait_ms=200)
+    turn_manager = TurnManager(role="caller", post_silence_wait_ms=100)
 
     # Handle SIGTERM gracefully
     def on_sigterm():
@@ -692,7 +692,7 @@ async def run_caller_agent_in_room(
                         print("[CallerAgent] Timeout waiting for responder, skipping VAD event")
                         continue  # Skip instead of processing — prevents ghost turns
                     # Grace period after TURN_DONE — let any queued TTS audio flush
-                    await asyncio.sleep(0.2)
+                    await asyncio.sleep(0.1)
                     # Re-check: if responder started speaking again during grace period, skip
                     if not other_speaking.is_set():
                         print("[CallerAgent] Responder started speaking again during grace period, skipping")
@@ -758,7 +758,7 @@ async def run_caller_agent_in_room(
                         await room.local_participant.publish_data(b"CALLER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.5)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
+                    await asyncio.sleep(0.3)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "caller" turn (not garbled STT)
@@ -919,14 +919,22 @@ async def transcribe_audio(
 
     try:
         prep_start = time.time()
-        # Send audio at native sample rate — Whisper handles resampling internally.
-        # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
+        # Downsample to 16kHz before upload — Whisper expects 16kHz natively.
+        # Reduces upload payload 3x (48kHz→16kHz) saving ~200ms on network.
+        samples = np.frombuffer(audio_data, dtype=np.int16)
+        if sample_rate != 16000:
+            target_len = int(len(samples) * 16000 / sample_rate)
+            x_old = np.arange(len(samples))
+            x_new = np.linspace(0, len(samples) - 1, target_len)
+            samples = np.clip(np.interp(x_new, x_old, samples.astype(np.float64)), -32768, 32767).astype(np.int16)
+            sample_rate = 16000
+
         wav_buffer = io.BytesIO()
         with wave.open(wav_buffer, "wb") as wav_file:
             wav_file.setnchannels(1)
             wav_file.setsampwidth(2)  # 16-bit
             wav_file.setframerate(sample_rate)
-            wav_file.writeframes(audio_data)
+            wav_file.writeframes(samples.tobytes())
 
         wav_data = wav_buffer.getvalue()
         prep_ms = (time.time() - prep_start) * 1000

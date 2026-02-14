@@ -150,14 +150,22 @@ class ResponderAgent:
         """Transcribe audio using Freya STT (fal.ai)."""
         try:
             prep_start = time.time()
-            # Send audio at native sample rate — Whisper handles resampling internally.
-            # Avoids double resampling artifacts (TTS 16k → LiveKit 48k → STT 16k).
+            # Downsample to 16kHz before upload — Whisper expects 16kHz natively.
+            # Reduces upload payload 3x (48kHz→16kHz) saving ~200ms on network.
+            samples = np.frombuffer(audio_data, dtype=np.int16)
+            if sample_rate != 16000:
+                target_len = int(len(samples) * 16000 / sample_rate)
+                x_old = np.arange(len(samples))
+                x_new = np.linspace(0, len(samples) - 1, target_len)
+                samples = np.clip(np.interp(x_new, x_old, samples.astype(np.float64)), -32768, 32767).astype(np.int16)
+                sample_rate = 16000
+
             wav_buffer = io.BytesIO()
             with wave.open(wav_buffer, "wb") as wav_file:
                 wav_file.setnchannels(1)
                 wav_file.setsampwidth(2)  # 16-bit
                 wav_file.setframerate(sample_rate)
-                wav_file.writeframes(audio_data)
+                wav_file.writeframes(samples.tobytes())
 
             wav_bytes = wav_buffer.getvalue()
             prep_ms = (time.time() - prep_start) * 1000
@@ -210,10 +218,10 @@ class ResponderAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": "Sesli görüşme kuralı: En fazla 2 kısa cümle kur. Markdown, liste veya maddeleme kullanma.",
+            "content": "Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.",
         })
 
-        llm_model = self.config.get("llm_model", "gpt-4o")
+        llm_model = self.config.get("llm_model", "gpt-4o-mini")
 
         network_start = time.time()
         print(f"[Latency/LLM] Sending request to {llm_model}...")
@@ -226,7 +234,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 50,
+                "max_tokens": 40,
                 "temperature": 0.7,
             },
         )
@@ -266,10 +274,10 @@ class ResponderAgent:
                 messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": "Sesli görüşme kuralı: En fazla 2 kısa cümle kur. Markdown, liste veya maddeleme kullanma.",
+            "content": "Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.",
         })
 
-        llm_model = self.config.get("llm_model", "gpt-4o")
+        llm_model = self.config.get("llm_model", "gpt-4o-mini")
 
         self.last_llm_first_token_ts = None
         self.last_llm_end_ts = None
@@ -289,7 +297,7 @@ class ResponderAgent:
             json={
                 "model": llm_model,
                 "messages": messages,
-                "max_tokens": 70,
+                "max_tokens": 40,
                 "temperature": 0.7,
                 "stream": True,
             },
@@ -609,7 +617,7 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
 
     await asyncio.gather(llm_producer(), tts_consumer())
     agent.last_tts_end_ts = time.time()
-    return sanitize_for_voice(full_response, max_sentences=2, max_chars=220)
+    return sanitize_for_voice(full_response, max_sentences=1, max_chars=150)
 
 
 async def _speak_sentences(agent, queue):
@@ -663,7 +671,7 @@ def get_config() -> dict:
         "groq_api_key": os.environ.get("GROQ_API_KEY", ""),
         "google_api_key": os.environ.get("GOOGLE_API_KEY", ""),
         "fal_tts_model": os.environ.get("FAL_TTS_MODEL", "freya-mypsdi253hbk/freya-tts/stream"),
-        "llm_model": os.environ.get("LLM_MODEL", "gpt-4o"),
+        "llm_model": os.environ.get("LLM_MODEL", "gpt-4o-mini"),
         "stt_correction_model": os.environ.get("STT_CORRECTION_MODEL", "gemini-2.0-flash"),
     }
 
@@ -676,7 +684,7 @@ Görevlerin:
 - Teslimat süresi ve çalışma saatleri bilgisi vermek
 - Sıcak, yardımsever ve verimli olmak
 
-ÖNEMLİ: Tüm yanıtların 1-2 KISA cümle olsun. Kısa ve doğal konuş. Uzun açıklamalar yapma."""
+ÖNEMLİ: Her yanıtın TEK cümle olsun, orta uzunlukta. Kısa ve doğal konuş. Uzun açıklamalar yapma."""
 
 
 async def run_responder_agent_in_room(
@@ -819,7 +827,7 @@ async def run_responder_agent_in_room(
     print("[ResponderAgent] Silero VAD loaded")
 
     # Initialize turn manager
-    turn_manager = TurnManager(role="responder", post_silence_wait_ms=100)
+    turn_manager = TurnManager(role="responder", post_silence_wait_ms=50)
 
     # Listening gate: cleared while agent is speaking to prevent VAD overlap
     listening_enabled = asyncio.Event()
@@ -874,7 +882,7 @@ async def run_responder_agent_in_room(
                         print("[ResponderAgent] Timeout waiting for caller, skipping VAD event")
                         continue  # Skip instead of processing — prevents ghost turns
                     # Grace period after TURN_DONE — let any queued TTS audio flush
-                    await asyncio.sleep(0.2)
+                    await asyncio.sleep(0.1)
                     # Re-check: if caller started speaking again during grace period, skip
                     if not other_speaking.is_set():
                         print("[ResponderAgent] Caller started speaking again during grace period, skipping")
@@ -960,7 +968,7 @@ async def run_responder_agent_in_room(
                         await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.5)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
+                    await asyncio.sleep(0.3)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "agent" turn (not garbled STT)
