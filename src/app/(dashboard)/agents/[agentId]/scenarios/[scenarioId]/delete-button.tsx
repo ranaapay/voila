@@ -7,9 +7,7 @@ interface DeleteScenarioButtonProps {
   deleteAction: () => Promise<void>;
 }
 
-export function DeleteScenarioButton({
-  deleteAction,
-}: DeleteScenarioButtonProps) {
+export function DeleteScenarioButton({ deleteAction }: DeleteScenarioButtonProps) {
   return (
     <form
       action={async () => {

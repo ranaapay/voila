@@ -2,43 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard,
-  Bot,
-  FileText,
-  Play,
-  AudioLines,
-  FlaskConical,
-  BarChart3,
-  TrendingUp,
-  Palette,
-} from "lucide-react";
+import { Home, Bot, Play, Settings } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarSeparator,
 } from "@/components/ui/sidebar";
 
-const mainNavItems = [
-  { title: "Dashboard", href: "/", icon: LayoutDashboard },
+const navItems = [
+  { title: "Home", href: "/", icon: Home },
   { title: "Agents", href: "/agents", icon: Bot },
-  { title: "Scenarios", href: "/scenarios", icon: FileText },
-  { title: "Test Runs", href: "/runs", icon: Play },
-  { title: "Conversations", href: "/conversations", icon: AudioLines },
-  { title: "Experiments", href: "/experiments", icon: FlaskConical },
-];
-
-const analyticsNavItems = [
-  { title: "Analytics", href: "/analytics", icon: TrendingUp },
-  { title: "Metrics", href: "/metrics", icon: BarChart3 },
-  { title: "Components", href: "/components", icon: Palette },
+  { title: "Runs", href: "/runs", icon: Play },
+  { title: "Settings", href: "/settings", icon: Settings },
 ];
 
 export function AppSidebar() {
@@ -63,32 +43,9 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-[1.5px] text-[#555]">
-            Navigation
-          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {mainNavItems.map((item) => (
-                <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton asChild isActive={isActive(item.href)}>
-                    <Link href={item.href}>
-                      <item.icon className="h-4 w-4" />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarSeparator />
-        <SidebarGroup>
-          <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-[1.5px] text-[#555]">
-            Analytics
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {analyticsNavItems.map((item) => (
+              {navItems.map((item) => (
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton asChild isActive={isActive(item.href)}>
                     <Link href={item.href}>

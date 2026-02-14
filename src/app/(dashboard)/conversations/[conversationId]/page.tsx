@@ -103,7 +103,7 @@ export default async function ConversationDetailPage({
 
   return (
     <div className="space-y-6">
-      {/* ── Header ── */}
+      {/* Header */}
       <div>
         <Link
           href="/conversations"
@@ -139,7 +139,7 @@ export default async function ConversationDetailPage({
         </div>
       </div>
 
-      {/* ── Session Player + Timeline ── */}
+      {/* Session Player + Timeline */}
       {egressAudioUrl && (
         <SessionPlayer
           audioUrl={egressAudioUrl}
@@ -155,7 +155,7 @@ export default async function ConversationDetailPage({
         />
       )}
 
-      {/* ── Voila Score Dimensions (LiveKit only) ── */}
+      {/* Voila Score Dimensions (LiveKit only) */}
       {telemetryData?.voilaScore && (
         <div className="glass-bezel">
           <SectionHeading className="!mb-6">Dimensions</SectionHeading>
@@ -163,13 +163,13 @@ export default async function ConversationDetailPage({
         </div>
       )}
 
-      {/* ── Analysis ── */}
+      {/* Analysis */}
       <AnalysisPanel
         sessionTelemetry={telemetryData?.sessionTelemetry}
         audioFeatures={audioFeatures}
       />
 
-      {/* ── Transcript + Evaluation (50/50) ── */}
+      {/* Transcript + Evaluation (50/50) */}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="glass-bezel">
           <SectionHeading>Transcript</SectionHeading>

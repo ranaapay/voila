@@ -19,12 +19,14 @@ interface ScenarioFormProps {
     tags?: string[] | null;
   };
   submitLabel?: string;
+  agentId?: string;
 }
 
 export function ScenarioForm({
   action,
   defaultValues,
   submitLabel = "Create Scenario",
+  agentId,
 }: ScenarioFormProps) {
   return (
     <Card>
@@ -33,6 +35,7 @@ export function ScenarioForm({
       </CardHeader>
       <CardContent>
         <form action={action} className="space-y-6">
+          {agentId && <input type="hidden" name="agentId" value={agentId} />}
           <div className="space-y-2">
             <Label htmlFor="name">Name</Label>
             <Input

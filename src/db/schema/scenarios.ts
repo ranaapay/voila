@@ -1,9 +1,11 @@
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { agents } from "./agents";
 
 export const scenarios = sqliteTable("scenarios", {
   id: text("id")
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID()),
+  agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description"),
   personaDescription: text("persona_description").notNull(),

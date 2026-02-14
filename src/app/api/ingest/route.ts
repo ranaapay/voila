@@ -5,7 +5,6 @@ import {
   conversations,
   evaluations,
   evaluationScores,
-  metrics,
 } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { ingestConversationSchema } from "@/types";
@@ -126,10 +125,7 @@ async function runEvaluation(
   agentSystemPrompt: string,
   transcript: Array<{ role: "caller" | "agent"; content: string }>
 ) {
-  // Fetch content metrics only (no voice metrics for imports)
-  const allMetrics = await db.query.metrics.findMany({
-    where: eq(metrics.category, "content"),
-  });
+  const allMetrics = await db.query.metrics.findMany();
 
   if (allMetrics.length === 0) return;
 
@@ -140,7 +136,6 @@ async function runEvaluation(
       name: m.name,
       rubric: m.rubric,
       scoreRange: m.scoreRange,
-      category: m.category as "content" | "voice",
     })),
   });
 

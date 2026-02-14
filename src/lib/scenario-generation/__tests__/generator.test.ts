@@ -4,10 +4,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // Mocks - must be defined before imports
 // ---------------------------------------------------------------------------
 
-vi.mock('ai', () => ({
-  generateText: vi.fn(),
-}))
-
 vi.mock('@/db', () => ({
   db: {
     query: {
@@ -24,6 +20,7 @@ vi.mock('@/db', () => ({
 
 vi.mock('@/lib/llm/client', () => ({
   getModelClient: vi.fn(() => 'mock-model-client'),
+  generateWithFal: vi.fn(),
 }))
 
 vi.mock('@/lib/llm/models', () => ({
@@ -48,7 +45,7 @@ vi.mock('../parser', () => ({
 // ---------------------------------------------------------------------------
 
 import { generateScenarios } from '../generator'
-import { generateText } from 'ai'
+import { generateWithFal } from '@/lib/llm/client'
 import { db } from '@/db'
 import { buildGenerationPrompt } from '../generation-prompt'
 import { parseGenerationResponse } from '../parser'
@@ -101,7 +98,7 @@ const defaultInput: GenerationInput = {
 // Setup
 // ---------------------------------------------------------------------------
 
-const mockGenerateText = generateText as unknown as ReturnType<typeof vi.fn>
+const mockGenerateWithFal = generateWithFal as unknown as ReturnType<typeof vi.fn>
 const mockAgentFindFirst = db.query.agents.findFirst as ReturnType<typeof vi.fn>
 const mockParseResponse = parseGenerationResponse as ReturnType<typeof vi.fn>
 const mockBuildPrompt = buildGenerationPrompt as ReturnType<typeof vi.fn>
@@ -112,9 +109,9 @@ beforeEach(() => {
   // Default mock implementations
   mockAgentFindFirst.mockResolvedValue(turkishAgent)
 
-  mockGenerateText.mockResolvedValue({
+  mockGenerateWithFal.mockResolvedValue({
     text: JSON.stringify(turkishScenarios),
-    usage: { inputTokens: 100, outputTokens: 200 },
+    usage: { promptTokens: 100, completionTokens: 200, totalTokens: 300, cost: 0 },
   })
 
   mockParseResponse.mockReturnValue(turkishScenarios)
@@ -217,8 +214,8 @@ describe('generateScenarios', () => {
     await generateScenarios(defaultInput)
 
     expect(mockRetry).toHaveBeenCalledTimes(1)
-    // retryWithBackoff wraps generateText, so generateText should also be called
-    expect(mockGenerateText).toHaveBeenCalledTimes(1)
+    // retryWithBackoff wraps generateWithFal, so generateWithFal should also be called
+    expect(mockGenerateWithFal).toHaveBeenCalledTimes(1)
   })
 
   it('passes the LLM response text to the parser', async () => {
@@ -294,6 +291,6 @@ describe('generateScenarios', () => {
 
     await generateScenarios(defaultInput)
 
-    expect(mockCalcCost).toHaveBeenCalledWith('mock-judge-model', 100, 200)
+    expect(mockCalcCost).toHaveBeenCalledWith('mock-judge-model', 100, 200)  // promptTokens, completionTokens
   })
 })

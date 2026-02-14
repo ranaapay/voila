@@ -82,18 +82,5 @@ export function autoFillCurrentForm(pathname: string): AutoFillResult {
     return { filled: true, message: "Run form filled — select an agent manually" };
   }
 
-  // Experiment form
-  if (pathname.match(/\/experiments\/new/)) {
-    const today = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-    fillField("name", `Experiment - ${today}`);
-    fillField("description", "Comparing agent performance across test runs");
-    checkAllCheckboxes("runIds");
-    return { filled: true, message: "Experiment form filled — all runs selected" };
-  }
-
   return { filled: false, message: "No form found on this page" };
 }

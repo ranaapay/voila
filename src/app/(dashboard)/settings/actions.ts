@@ -3,7 +3,7 @@
 import { db } from "@/db";
 import { metrics } from "@/db/schema";
 import { createMetricSchema } from "@/types";
-import { eq, desc, and, not as drizzleNot } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 export async function getMetrics() {
@@ -26,7 +26,7 @@ export async function createMetric(formData: FormData) {
   }
 
   await db.insert(metrics).values({ ...parsed.data, isDefault: false });
-  revalidatePath("/metrics");
+  revalidatePath("/settings");
 }
 
 export async function updateMetric(id: string, formData: FormData) {
@@ -47,7 +47,7 @@ export async function updateMetric(id: string, formData: FormData) {
     .set(parsed.data)
     .where(eq(metrics.id, id));
 
-  revalidatePath("/metrics");
+  revalidatePath("/settings");
 }
 
 export async function deleteMetric(id: string) {
@@ -61,5 +61,5 @@ export async function deleteMetric(id: string) {
   }
 
   await db.delete(metrics).where(eq(metrics.id, id));
-  revalidatePath("/metrics");
+  revalidatePath("/settings");
 }

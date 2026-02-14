@@ -9,7 +9,7 @@ import { deleteUploadedFile } from "@/lib/audio/file-handler";
 export type ConversationSource = "upload" | "import" | "livekit";
 
 export interface ConversationFilters {
-  source?: "all" | "upload" | "import";
+  source?: "all" | "upload" | "import" | "livekit";
   passFail?: "all" | "pass" | "fail";
   scoreMin?: number;
   scoreMax?: number;

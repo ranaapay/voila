@@ -27,10 +27,11 @@ export default async function RunDetailPage({
 
   const isRunning = run.status === "running";
   const isPending = run.status === "pending";
+  const isVoiceRun = run.mode === "voice";
   const regression = run.status === "completed" ? await getRunRegression(runId) : null;
 
-  // Fetch voice sessions
-  const voiceSessions = await getSessionsForTestRun(runId);
+  // Fetch voice sessions for voice runs
+  const voiceSessions = isVoiceRun ? await getSessionsForTestRun(runId) : [];
 
   // Get scenarios for this run
   const runScenarios = run.testRunScenarios
@@ -43,7 +44,10 @@ export default async function RunDetailPage({
         <div>
           <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">{run.name}</h1>
           <p className="mt-2 text-[#666]">
-            Testing: {run.livekitAgentName ?? "Unknown agent"} | Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})
+            {isVoiceRun
+              ? <>Testing: {run.livekitAgentName ?? "Unknown agent"} | Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})</>
+              : <>Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})</>
+            }
           </p>
         </div>
         <LedIndicator
@@ -61,7 +65,7 @@ export default async function RunDetailPage({
       </div>
 
       {/* Voice test content */}
-      {(isPending || isRunning) && (
+      {isVoiceRun && (isPending || isRunning) && (
         <VoiceRunContent
           testRunId={runId}
           agentId={run.agentId}

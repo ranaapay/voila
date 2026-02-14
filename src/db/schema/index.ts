@@ -1,4 +1,5 @@
 export { agents } from "./agents";
+export { agentVersions } from "./agent-versions";
 export { scenarios } from "./scenarios";
 export { testRuns } from "./test-runs";
 export { testRunScenarios } from "./test-run-scenarios";
@@ -7,8 +8,6 @@ export type { TranscriptTurn } from "./conversations";
 export { evaluations } from "./evaluations";
 export { evaluationScores } from "./evaluation-scores";
 export { metrics } from "./metrics";
-export { experiments } from "./experiments";
-export { experimentRuns } from "./experiment-runs";
 export { audioUploads } from "./audio-uploads";
 export type {
   DeepgramResult,
@@ -22,14 +21,13 @@ export type { TurnTelemetry, SessionTelemetry } from "./voice-telemetry";
 
 export {
   agentsRelations,
+  agentVersionsRelations,
   scenariosRelations,
   testRunsRelations,
   testRunScenariosRelations,
   conversationsRelations,
   evaluationsRelations,
   evaluationScoresRelations,
-  experimentsRelations,
-  experimentRunsRelations,
   audioUploadsRelations,
   livekitSessionsRelations,
   voiceTelemetryRelations,

@@ -16,6 +16,7 @@ export type CreateAgentInput = z.infer<typeof createAgentSchema>;
 
 // Scenario schemas
 export const createScenarioSchema = z.object({
+  agentId: z.string().optional(),
   name: z.string().min(1, "Name is required").max(100),
   description: z.string().optional(),
   personaDescription: z

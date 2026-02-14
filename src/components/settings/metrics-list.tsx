@@ -20,7 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { createMetric, deleteMetric, updateMetric } from "./actions";
+import { createMetric, deleteMetric, updateMetric } from "@/app/(dashboard)/settings/actions";
 import { Plus, Trash2 } from "lucide-react";
 
 interface Metric {
