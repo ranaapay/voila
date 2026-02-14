@@ -3,6 +3,7 @@ import { getRunLedStatus } from "@/lib/utils";
 import { RackModule, RackModuleHeader, RackModuleBody, RackModuleFooter, InfoRow } from "@/components/hardware/rack-module";
 import { LedIndicator } from "@/components/hardware/led-indicator";
 import { LcdStrip } from "@/components/hardware/lcd-strip";
+import { Badge } from "@/components/ui/badge";
 
 interface RunCardProps {
   run: {
@@ -10,6 +11,7 @@ interface RunCardProps {
     name: string;
     status: string;
     agentName: string | null;
+    agentVersion: number | null;
     totalConversations: number;
     completedConversations: number;
     aggregateScore: number | null;
@@ -30,7 +32,19 @@ export function RunCard({ run }: RunCardProps) {
         </RackModuleHeader>
         <RackModuleBody>
           {run.agentName && (
-            <InfoRow label="Agent" value={run.agentName} />
+            <InfoRow
+              label="Agent"
+              value={
+                <span className="flex items-center gap-1.5">
+                  {run.agentName}
+                  {run.agentVersion !== null && (
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                      v{run.agentVersion}
+                    </Badge>
+                  )}
+                </span>
+              }
+            />
           )}
           {run.aggregateScore !== null && (
             <InfoRow
