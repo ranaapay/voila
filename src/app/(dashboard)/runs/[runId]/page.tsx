@@ -107,7 +107,7 @@ export default async function RunDetailPage({
       )}
 
       <>
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-4 grid-cols-3">
             <GlassCard className="!p-0 !min-h-0 overflow-hidden">
               <LcdPanel className="!rounded-2xl p-5">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/70">Aggregate Score</span>
@@ -126,12 +126,6 @@ export default async function RunDetailPage({
               <span className="hw-card-title">Tokens Used</span>
               <div className="text-2xl font-light text-[#E0E0E0] mt-1 tabular-nums">
                 {run.totalTokensUsed.toLocaleString()}
-              </div>
-            </GlassCard>
-            <GlassCard className="!min-h-0 !p-5">
-              <span className="hw-card-title">Cost</span>
-              <div className="text-2xl font-light text-[#E0E0E0] mt-1 tabular-nums">
-                ${(run.totalCostCents / 100).toFixed(4)}
               </div>
             </GlassCard>
           </div>
