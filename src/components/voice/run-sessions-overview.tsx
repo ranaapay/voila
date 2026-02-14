@@ -9,7 +9,7 @@ import {
   MessageCircle,
   ArrowRight,
   AlertCircle,
-  CheckCircle2,
+  Square,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/hardware/glass-card";
@@ -36,14 +36,7 @@ interface SessionData {
 }
 
 interface RunSessionsOverviewProps {
-  testRunId: string;
   sessions: SessionData[];
-}
-
-interface HealthStatus {
-  userAgentConnected: boolean;
-  callerAgentConnected: boolean;
-  bothReady: boolean;
 }
 
 const sessionStatusToLed: Record<SessionStatus, LedStatus> = {
@@ -78,10 +71,29 @@ function SessionCard({
   const [errorMessage, setErrorMessage] = useState(
     initialSession.errorMessage
   );
-  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [stopping, setStopping] = useState(false);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
   const isTerminal = status === "ended" || status === "failed";
+
+  const handleStop = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setStopping(true);
+    try {
+      const res = await fetch(
+        `/api/realtime/sessions/${initialSession.id}/stop`,
+        { method: "POST" }
+      );
+      if (res.ok) {
+        setStatus("ended");
+        onStatusChange(initialSession.id, "ended");
+      }
+    } catch {
+      // ignore
+    } finally {
+      setStopping(false);
+    }
+  };
 
   // Auto-scroll transcript
   useEffect(() => {
@@ -160,29 +172,6 @@ function SessionCard({
     };
   }, [initialSession.id, isTerminal, onStatusChange]);
 
-  // Health polling (only while expanded + not terminal)
-  useEffect(() => {
-    if (!expanded || isTerminal) return;
-
-    const fetchHealth = async () => {
-      try {
-        const res = await fetch(
-          `/api/realtime/sessions/${initialSession.id}/health`
-        );
-        if (res.ok) {
-          const data = await res.json();
-          setHealth(data);
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 2000);
-    return () => clearInterval(interval);
-  }, [initialSession.id, expanded, isTerminal]);
-
   return (
     <GlassCard className="!p-0 !min-h-0 overflow-hidden">
       {/* Collapsed header */}
@@ -213,55 +202,27 @@ function SessionCard({
           </div>
         </div>
 
+        {!isTerminal && (
+          <button
+            onClick={handleStop}
+            disabled={stopping}
+            className="flex items-center gap-1.5 rounded-md border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#666] transition-colors hover:border-red-500/30 hover:bg-red-500/5 hover:text-red-400 disabled:opacity-50"
+          >
+            {stopping ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Square className="h-3 w-3" />
+            )}
+            Stop
+          </button>
+        )}
+
         <LedIndicator status={sessionStatusToLed[status]} />
       </button>
 
       {/* Expanded content */}
       {expanded && (
         <div className="border-t border-white/[0.06] px-5 py-4 space-y-4">
-          {/* Agent connection status */}
-          {!isTerminal && (
-            <div className="space-y-2">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.5px] text-[#555]">
-                Agent Status
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <div
-                  className={cn(
-                    "flex items-center gap-2 rounded-md border px-3 py-2 text-xs",
-                    health?.userAgentConnected
-                      ? "border-green-500/30 bg-green-500/5 text-green-400"
-                      : "border-white/[0.06] text-[#666]"
-                  )}
-                >
-                  {health?.userAgentConnected ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  )}
-                  Support Agent:{" "}
-                  {health?.userAgentConnected ? "Connected" : "Waiting..."}
-                </div>
-                <div
-                  className={cn(
-                    "flex items-center gap-2 rounded-md border px-3 py-2 text-xs",
-                    health?.callerAgentConnected
-                      ? "border-green-500/30 bg-green-500/5 text-green-400"
-                      : "border-white/[0.06] text-[#666]"
-                  )}
-                >
-                  {health?.callerAgentConnected ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                  )}
-                  Caller Agent:{" "}
-                  {health?.callerAgentConnected ? "Connected" : "Waiting..."}
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Error message */}
           {errorMessage && (
             <div className="flex items-center gap-2 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-400">
@@ -319,7 +280,6 @@ function SessionCard({
 }
 
 export function RunSessionsOverview({
-  testRunId,
   sessions,
 }: RunSessionsOverviewProps) {
   const router = useRouter();
