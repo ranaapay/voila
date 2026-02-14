@@ -7,11 +7,34 @@ import {
   agents,
   agentVersions,
 } from "@/db/schema";
-import { eq, desc, and, lt, ne } from "drizzle-orm";
+import { eq, desc, and, lt, ne, gte, lte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-export async function getTestRuns() {
+export async function getTestRuns(filters?: {
+  agentId?: string;
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}) {
+  const conditions = [];
+
+  if (filters?.agentId && filters.agentId !== "all") {
+    conditions.push(eq(testRuns.agentId, filters.agentId));
+  }
+  if (filters?.status && filters.status !== "all") {
+    conditions.push(eq(testRuns.status, filters.status as "pending" | "running" | "completed" | "failed"));
+  }
+  if (filters?.dateFrom) {
+    conditions.push(gte(testRuns.createdAt, new Date(filters.dateFrom)));
+  }
+  if (filters?.dateTo) {
+    // Add a day to include the entire end date
+    const endDate = new Date(filters.dateTo);
+    endDate.setDate(endDate.getDate() + 1);
+    conditions.push(lte(testRuns.createdAt, endDate));
+  }
+
   const runs = await db
     .select({
       id: testRuns.id,
@@ -19,6 +42,7 @@ export async function getTestRuns() {
       status: testRuns.status,
       agentId: testRuns.agentId,
       agentName: agents.name,
+      agentVersion: agentVersions.version,
       totalConversations: testRuns.totalConversations,
       completedConversations: testRuns.completedConversations,
       aggregateScore: testRuns.aggregateScore,
@@ -28,6 +52,8 @@ export async function getTestRuns() {
     })
     .from(testRuns)
     .leftJoin(agents, eq(testRuns.agentId, agents.id))
+    .leftJoin(agentVersions, eq(testRuns.agentVersionId, agentVersions.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(testRuns.createdAt));
 
   return runs;
