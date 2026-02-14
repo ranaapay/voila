@@ -1,31 +1,128 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
 // ═══════════════════════════════════════════════════════════════════════════
-// VOILA HACKATHON PITCH DECK
+// VOILA HACKATHON PITCH DECK v2
 // Voice AI Testing Platform - Powered by Freya AI & fal.ai
-// Uses the project's hardware-style design system
+// Comprehensive architecture diagrams and technical depth
 // ═══════════════════════════════════════════════════════════════════════════
+
+// CSS-in-JS animations
+const animationStyles = `
+  @keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-10px); }
+  }
+  @keyframes pulse-glow {
+    0%, 100% { box-shadow: 0 0 20px rgba(0, 255, 204, 0.3); }
+    50% { box-shadow: 0 0 40px rgba(0, 255, 204, 0.6); }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes slide-up {
+    0% { opacity: 0; transform: translateY(30px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes slide-in-left {
+    0% { opacity: 0; transform: translateX(-30px); }
+    100% { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes slide-in-right {
+    0% { opacity: 0; transform: translateX(30px); }
+    100% { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes scale-in {
+    0% { opacity: 0; transform: scale(0.9); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes typing {
+    0% { width: 0; }
+    100% { width: 100%; }
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+  @keyframes rotate-slow {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+  @keyframes gradient-shift {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+  @keyframes bounce-in {
+    0% { opacity: 0; transform: scale(0.3); }
+    50% { transform: scale(1.05); }
+    70% { transform: scale(0.9); }
+    100% { opacity: 1; transform: scale(1); }
+  }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(-3deg); }
+    50% { transform: rotate(3deg); }
+  }
+  @keyframes count-up {
+    0% { opacity: 0; transform: translateY(20px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  .animate-float { animation: float 3s ease-in-out infinite; }
+  .animate-pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+  .animate-shimmer {
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+    background-size: 200% 100%;
+    animation: shimmer 2s infinite;
+  }
+  .animate-slide-up { animation: slide-up 0.6s ease-out forwards; }
+  .animate-slide-in-left { animation: slide-in-left 0.6s ease-out forwards; }
+  .animate-slide-in-right { animation: slide-in-right 0.6s ease-out forwards; }
+  .animate-scale-in { animation: scale-in 0.5s ease-out forwards; }
+  .animate-bounce-in { animation: bounce-in 0.6s ease-out forwards; }
+  .animate-wiggle { animation: wiggle 0.3s ease-in-out; }
+  .animate-gradient {
+    background-size: 200% 200%;
+    animation: gradient-shift 3s ease infinite;
+  }
+  .animate-rotate-slow { animation: rotate-slow 20s linear infinite; }
+  .stagger-1 { animation-delay: 0.1s; opacity: 0; }
+  .stagger-2 { animation-delay: 0.2s; opacity: 0; }
+  .stagger-3 { animation-delay: 0.3s; opacity: 0; }
+  .stagger-4 { animation-delay: 0.4s; opacity: 0; }
+  .stagger-5 { animation-delay: 0.5s; opacity: 0; }
+  .stagger-6 { animation-delay: 0.6s; opacity: 0; }
+  .hover-lift { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+  .hover-lift:hover { transform: translateY(-5px); box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+  .hover-glow:hover { box-shadow: 0 0 30px rgba(0, 255, 204, 0.4); }
+  .particle {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgba(0, 255, 204, 0.5);
+    pointer-events: none;
+  }
+`;
 
 export default function PitchPage() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [slideKey, setSlideKey] = useState(0); // For re-triggering animations
 
-  // Navigation handlers
-  const goToSlide = (index: number) => {
-    if (index >= 0 && index < slides.length && !isAnimating) {
+  const goToSlide = useCallback((index: number) => {
+    if (index >= 0 && index < 13 && !isAnimating) {
       setIsAnimating(true);
       setCurrentSlide(index);
+      setSlideKey(prev => prev + 1); // Re-trigger animations
       setTimeout(() => setIsAnimating(false), 400);
     }
-  };
+  }, [isAnimating]);
 
-  const nextSlide = () => goToSlide(currentSlide + 1);
-  const prevSlide = () => goToSlide(currentSlide - 1);
+  const nextSlide = useCallback(() => goToSlide(currentSlide + 1), [currentSlide, goToSlide]);
+  const prevSlide = useCallback(() => goToSlide(currentSlide - 1), [currentSlide, goToSlide]);
 
-  // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" || e.key === " " || e.key === "ArrowDown") {
@@ -38,751 +135,595 @@ export default function PitchPage() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentSlide, isAnimating]);
+  }, [nextSlide, prevSlide]);
 
-  // Touch/swipe support
   const touchStartRef = useRef<number>(0);
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartRef.current = e.touches[0].clientY;
   };
   const handleTouchEnd = (e: React.TouchEvent) => {
     const diff = touchStartRef.current - e.changedTouches[0].clientY;
-    if (Math.abs(diff) > 50) {
-      diff > 0 ? nextSlide() : prevSlide();
-    }
+    if (Math.abs(diff) > 50) diff > 0 ? nextSlide() : prevSlide();
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // SLIDE DEFINITIONS
+  // SLIDES
   // ═══════════════════════════════════════════════════════════════════════════
 
   const slides = [
     // ─────────────────────────────────────────────────────────────────────────
     // SLIDE 1: Title
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="title" className="flex flex-col items-center justify-center h-full text-center px-6">
-      {/* Logo / Brand */}
-      <div className="glass-bezel p-6 md:p-8 mb-6">
-        <div className="lcd-panel px-8 md:px-12 py-6 md:py-8">
-          <h1 className="text-5xl md:text-7xl lg:text-8xl font-bold tracking-tight text-lcd-ink">
+    <div key="title" className="flex flex-col items-center justify-center h-full text-center px-6 relative overflow-hidden">
+      {/* Animated background gradient */}
+      <div className="absolute inset-0 bg-gradient-to-br from-lcd-teal/5 via-transparent to-purple-500/5 animate-gradient" />
+
+      {/* Floating particles effect */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        {[...Array(6)].map((_, i) => (
+          <div
+            key={i}
+            className="absolute w-2 h-2 rounded-full bg-lcd-teal/30 animate-float"
+            style={{
+              left: `${15 + i * 15}%`,
+              top: `${20 + (i % 3) * 25}%`,
+              animationDelay: `${i * 0.5}s`,
+              animationDuration: `${3 + i * 0.5}s`,
+            }}
+          />
+        ))}
+      </div>
+
+      <div className="glass-bezel p-6 md:p-8 mb-6 animate-bounce-in animate-pulse-glow relative z-10">
+        <div className="lcd-panel px-8 md:px-16 py-6 md:py-10">
+          <h1 className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tight text-lcd-ink">
             VOILA
           </h1>
-          <div className="mt-2 text-sm md:text-base font-mono text-lcd-ink/70">
-            VOICE AI TESTING PLATFORM
+          <div className="mt-2 text-sm md:text-lg font-mono text-lcd-ink/80 tracking-widest">
+            AI AGENT TESTING PLATFORM
           </div>
         </div>
       </div>
 
-      {/* Tagline */}
-      <h2 className="text-xl md:text-2xl lg:text-3xl font-medium text-foreground/90 mb-6 max-w-2xl">
+      <h2 className="text-xl md:text-2xl lg:text-3xl font-semibold text-foreground mb-4 max-w-2xl animate-slide-up stagger-2 relative z-10">
         Test Your Voice AI Before Your Customers Do
       </h2>
 
-      {/* Tech Stack Pills */}
-      <div className="flex flex-wrap justify-center gap-2 md:gap-3 mb-6">
+      <p className="text-sm md:text-base text-muted-foreground mb-6 max-w-xl animate-slide-up stagger-3 relative z-10">
+        Automated Turkish-language voice conversations between AI agents
+        with sub-second latency and comprehensive telemetry
+      </p>
+
+      <div className="flex flex-wrap justify-center gap-3 mb-6 relative z-10">
         {[
-          { name: "Freya AI", active: true },
-          { name: "fal.ai", active: true },
-          { name: "LiveKit", active: false },
-          { name: "Turkish NLP", active: false },
-        ].map((tech) => (
-          <div key={tech.name} className="lcd-badge">
-            <span className={`led ${tech.active ? "led-teal" : ""}`} />
-            <span className="text-xs md:text-sm">{tech.name}</span>
+          { name: "Freya STT/TTS", sponsor: true },
+          { name: "fal.ai Inference", sponsor: true },
+          { name: "LiveKit Realtime", sponsor: false },
+        ].map((tech, i) => (
+          <div
+            key={tech.name}
+            className={`glass-card px-4 py-2 flex items-center gap-2 hover-lift hover-glow animate-slide-up stagger-${i + 4}`}
+          >
+            <span className={`led ${tech.sponsor ? "led-teal" : "led-active"}`} />
+            <span className="text-xs md:text-sm font-medium">{tech.name}</span>
           </div>
         ))}
       </div>
 
-      {/* Hackathon Context */}
-      <div className="glass-card max-w-md">
-        <div className="flex items-center gap-3 mb-2">
-          <span className="led led-teal led-pulse" />
-          <span className="hw-card-title text-xs">Voice AI Hackathon 2025</span>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Turkey's first Voice AI Hackathon • Freya AI × fal.ai • $10,000 Prize Pool
-        </p>
+      <div className="lcd-badge px-4 py-2 animate-scale-in stagger-6 relative z-10">
+        <span className="led led-teal led-pulse" />
+        <span className="text-xs">Voice AI Hackathon 2025 • Freya AI × fal.ai • $10K Prize</span>
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 2: Problem Statement
+    // SLIDE 2: Problem - Visual
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="problem" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-6">The Testing Gap</h2>
+    <div key="problem" className="h-full p-6 md:p-8 overflow-auto">
+      <h2 className="hw-section-title mb-4">The Voice AI Testing Problem</h2>
 
-      <div className="grid md:grid-cols-2 gap-4 mb-6">
-        {/* Manual Testing Pain */}
-        <div className="glass-bezel p-4">
-          <div className="flex items-center gap-3 mb-3">
-            <span className="led led-red" />
-            <h3 className="text-sm md:text-base font-semibold text-foreground">
-              Manual Testing Doesn't Scale
-            </h3>
-          </div>
-          <ul className="space-y-2 text-xs md:text-sm text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Hours of human QA per scenario</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Can't catch latency regressions</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>No coverage for edge cases</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Inconsistent evaluation criteria</span>
-            </li>
-          </ul>
-        </div>
-
-        {/* Turkish Language Challenge */}
-        <div className="glass-bezel p-4">
-          <div className="flex items-center gap-3 mb-3">
-            <span className="led led-red" />
-            <h3 className="text-sm md:text-base font-semibold text-foreground">
-              Turkish Language Challenges
-            </h3>
-          </div>
-          <ul className="space-y-2 text-xs md:text-sm text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Low-resource language for AI models</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Agglutinative morphology → high STT error</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Domain-specific errors: "pizza" → "pisa"</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-destructive mt-0.5">✗</span>
-              <span>Limited quality TTS voice options</span>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      {/* Turn Overlap Problem - Technical */}
-      <div className="glass-card mb-4">
-        <div className="flex items-center gap-3 mb-3">
-          <span className="led led-red" />
-          <h3 className="text-sm md:text-base font-semibold text-foreground">
-            Turn Overlap: The Silent Killer
-          </h3>
-        </div>
-        <div className="font-mono text-[10px] md:text-xs bg-black/40 p-3 rounded overflow-x-auto">
-          <div className="text-muted-foreground mb-2">WITHOUT TURN COORDINATION:</div>
-          <div className="text-lcd-teal">Support:</div>
-          <div className="ml-4">"Merhaba!" <span className="text-destructive">[300ms gap]</span> "Size nasıl" <span className="text-destructive">[400ms gap]</span> "yardımcı olabilirim?"</div>
-          <div className="mt-2 text-destructive">↑ VAD triggers at 0.5s gap → Caller interrupts mid-sentence! ❌</div>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div className="glass-card">
-        <h3 className="hw-section-title text-xs mb-3">The Real Cost</h3>
-        <div className="grid grid-cols-3 gap-4 text-center">
-          <div>
-            <div className="hw-stat-value text-2xl md:text-3xl">72%</div>
-            <div className="text-[10px] md:text-xs text-muted-foreground mt-1">
-              Abandon after bad AI call
-            </div>
-          </div>
-          <div>
-            <div className="hw-stat-value text-2xl md:text-3xl">$15K</div>
-            <div className="text-[10px] md:text-xs text-muted-foreground mt-1">
-              Monthly cost per QA tester
-            </div>
-          </div>
-          <div>
-            <div className="hw-stat-value text-2xl md:text-3xl">15-20%</div>
-            <div className="text-[10px] md:text-xs text-muted-foreground mt-1">
-              Typical turn overlap rate
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>,
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 3: Solution Overview
-    // ─────────────────────────────────────────────────────────────────────────
-    <div key="solution" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-6">Voila: AI-Powered Voice Testing</h2>
-
-      {/* Core Value Props */}
-      <div className="grid md:grid-cols-3 gap-4 mb-6">
-        <div className="glass-card">
-          <div className="lcd-panel mb-3 text-center py-3">
-            <div className="text-2xl">🎯</div>
-          </div>
-          <h3 className="font-semibold text-foreground text-sm mb-2">Double-Agent Testing</h3>
-          <p className="text-xs text-muted-foreground">
-            AI caller simulates customers with goal-driven personas.
-            Tests your agent under realistic conditions.
-          </p>
-        </div>
-
-        <div className="glass-card">
-          <div className="lcd-panel mb-3 text-center py-3">
-            <div className="text-2xl">⚡</div>
-          </div>
-          <h3 className="font-semibold text-foreground text-sm mb-2">Sub-Second Response</h3>
-          <p className="text-xs text-muted-foreground">
-            Live conversations via LiveKit with &lt;1s latency.
-            Natural turn-taking, no robotic pauses.
-          </p>
-        </div>
-
-        <div className="glass-card">
-          <div className="lcd-panel mb-3 text-center py-3">
-            <div className="text-2xl">📊</div>
-          </div>
-          <h3 className="font-semibold text-foreground text-sm mb-2">LLM-as-Judge</h3>
-          <p className="text-xs text-muted-foreground">
-            Automated scoring on accuracy, completeness,
-            efficiency, and tone. Objective verdicts.
-          </p>
-        </div>
-      </div>
-
-      {/* How It Works - High Level */}
-      <div className="glass-bezel p-4">
-        <h3 className="hw-section-title text-xs mb-4">How It Works</h3>
-        <div className="flex items-center justify-between gap-2 overflow-x-auto pb-2">
-          {[
-            { step: "1", label: "Define", desc: "Scenario + Persona" },
-            { step: "2", label: "Spawn", desc: "Both Agents" },
-            { step: "3", label: "Converse", desc: "Real-time Audio" },
-            { step: "4", label: "Telemetry", desc: "Per-turn Metrics" },
-            { step: "5", label: "Evaluate", desc: "LLM Scoring" },
-          ].map((item, i, arr) => (
-            <div key={item.step} className="flex items-center gap-2 shrink-0">
-              <div className="flex flex-col items-center">
-                <div className="w-8 h-8 md:w-10 md:h-10 rounded-full bg-lcd-teal/20 border border-lcd-teal/40 flex items-center justify-center text-lcd-teal font-bold text-xs md:text-sm">
-                  {item.step}
-                </div>
-                <div className="text-[10px] md:text-xs font-medium mt-1">{item.label}</div>
-                <div className="text-[8px] md:text-[10px] text-muted-foreground">{item.desc}</div>
-              </div>
-              {i < arr.length - 1 && (
-                <div className="w-4 md:w-6 h-0.5 bg-gradient-to-r from-lcd-teal/50 to-transparent" />
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Key Results Preview */}
-      <div className="glass-card mt-4">
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center gap-4">
-            <div className="text-center">
-              <div className="text-lg md:text-xl font-bold text-led-active">&lt;1s</div>
-              <div className="text-[10px] text-muted-foreground">Response</div>
-            </div>
-            <div className="text-center">
-              <div className="text-lg md:text-xl font-bold text-led-active">&lt;2%</div>
-              <div className="text-[10px] text-muted-foreground">Overlap</div>
-            </div>
-            <div className="text-center">
-              <div className="text-lg md:text-xl font-bold text-led-active">95%</div>
-              <div className="text-[10px] text-muted-foreground">STT Accuracy</div>
-            </div>
-          </div>
-          <div className="lcd-badge text-xs">
-            <span className="led led-teal led-pulse" />
-            Production Ready
-          </div>
-        </div>
-      </div>
-    </div>,
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 4: Architecture - Double Agent System
-    // ─────────────────────────────────────────────────────────────────────────
-    <div key="architecture" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-4">Double-Agent Architecture</h2>
-
-      <div className="grid md:grid-cols-2 gap-4 mb-4">
-        {/* Caller Agent */}
-        <div className="glass-card border-l-4 border-lcd-teal p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="led led-teal led-pulse" />
-            <h3 className="text-sm font-semibold">Caller Agent</h3>
-            <span className="lcd-badge text-[10px]">SIMULATOR</span>
-          </div>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li><strong className="text-foreground">Role:</strong> Customer with specific goals</li>
-            <li><strong className="text-foreground">Voice:</strong> Turkish female (zeynep via Freya TTS)</li>
-            <li><strong className="text-foreground">Audio:</strong> scipy resample_poly with anti-aliasing</li>
-            <li className="pt-1 border-t border-white/10">
-              <span className="text-foreground">Features:</span>
-              <ul className="ml-3 mt-1 space-y-0.5">
-                <li>• Pre-synthesizes initial message</li>
-                <li>• Goal-driven dialogue flow</li>
-                <li>• [CONVERSATION_END] detection</li>
-              </ul>
-            </li>
-          </ul>
-        </div>
-
-        {/* Support Agent */}
-        <div className="glass-card border-l-4 border-primary p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="led led-active led-pulse" />
-            <h3 className="text-sm font-semibold">Support Agent</h3>
-            <span className="lcd-badge text-[10px]">UNDER TEST</span>
-          </div>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li><strong className="text-foreground">Role:</strong> Call center representative</li>
-            <li><strong className="text-foreground">Voice:</strong> Turkish male (ali via Freya TTS)</li>
-            <li><strong className="text-foreground">Audio:</strong> Native 16kHz push (LiveKit resamples)</li>
-            <li className="pt-1 border-t border-white/10">
-              <span className="text-foreground">Features:</span>
-              <ul className="ml-3 mt-1 space-y-0.5">
-                <li>• System prompt from database</li>
-                <li>• Reservation policy guardrails</li>
-                <li>• Latency-optimized pipeline</li>
-              </ul>
-            </li>
-          </ul>
-        </div>
-      </div>
-
-      {/* LiveKit Connection */}
+      {/* Visual Problem Diagram */}
       <div className="glass-bezel p-4 mb-4">
-        <div className="flex items-center justify-center gap-4 flex-wrap">
-          <div className="text-center">
-            <div className="text-lg">👤</div>
-            <div className="text-[10px] text-lcd-teal">Caller</div>
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <div className="text-xs text-muted-foreground">← 48kHz PCM Audio →</div>
-            <div className="lcd-panel px-4 py-2">
-              <div className="text-sm font-bold text-lcd-ink">LiveKit Room</div>
+        <div className="font-mono text-[10px] md:text-xs leading-relaxed">
+          <div className="text-muted-foreground mb-2">WITHOUT PROPER TURN COORDINATION:</div>
+          <div className="bg-black/40 p-3 rounded space-y-2">
+            <div className="flex items-start gap-2">
+              <span className="text-lcd-teal shrink-0">AGENT:</span>
+              <span>"Merhaba!"</span>
+              <span className="text-destructive">[300ms]</span>
+              <span>"Size nasıl"</span>
+              <span className="text-destructive">[400ms]</span>
+              <span>"yardımcı olabilirim?"</span>
             </div>
-            <div className="text-xs text-muted-foreground">← Data Channel Signals →</div>
+            <div className="flex items-center gap-2 text-destructive">
+              <span className="shrink-0">↑ VAD TRIGGERS</span>
+              <span className="h-px flex-1 bg-destructive/50" />
+              <span>0.5s silence threshold</span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="text-led-active shrink-0">CALLER:</span>
+              <span className="text-destructive">INTERRUPTS! "Bir pizza—" ❌</span>
+            </div>
           </div>
-          <div className="text-center">
-            <div className="text-lg">🎧</div>
-            <div className="text-[10px] text-led-active">Support</div>
+          <div className="mt-3 text-muted-foreground">
+            Issue: VAD can't distinguish sentence gaps from turn endings
           </div>
         </div>
       </div>
 
-      {/* Shared Infrastructure */}
+      <div className="grid md:grid-cols-3 gap-3 mb-4">
+        <div className="glass-card p-3 border-l-4 border-destructive">
+          <div className="text-2xl font-bold text-destructive">15-20%</div>
+          <div className="text-xs text-muted-foreground">Turn overlap rate (industry avg)</div>
+        </div>
+        <div className="glass-card p-3 border-l-4 border-destructive">
+          <div className="text-2xl font-bold text-destructive">~60%</div>
+          <div className="text-xs text-muted-foreground">Turkish STT accuracy (raw)</div>
+        </div>
+        <div className="glass-card p-3 border-l-4 border-destructive">
+          <div className="text-2xl font-bold text-destructive">6+ sec</div>
+          <div className="text-xs text-muted-foreground">TTS cold start latency</div>
+        </div>
+      </div>
+
       <div className="glass-card">
-        <h3 className="hw-section-title text-xs mb-3">Hackathon Stack</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {[
-            { name: "Freya STT", desc: "whisper-trt", sponsor: true },
-            { name: "Freya TTS", desc: "ali/zeynep", sponsor: true },
-            { name: "fal.ai LLM", desc: "gpt-4o-mini", sponsor: true },
-            { name: "Silero VAD", desc: "0.5s silence", sponsor: false },
-          ].map((item) => (
-            <div key={item.name} className="lcd-strip flex-col items-start gap-0.5 py-2">
-              <div className="flex items-center gap-1.5">
-                {item.sponsor && <span className="led led-teal" />}
-                <span className="font-semibold text-foreground text-xs">{item.name}</span>
-              </div>
-              <span className="lcd-strip-label text-[10px]">{item.desc}</span>
+        <h3 className="hw-section-title text-xs mb-3">Why Testing Voice AI is Hard</h3>
+        <div className="grid md:grid-cols-2 gap-3 text-xs">
+          <div className="flex items-start gap-2">
+            <span className="led led-red mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold text-foreground">Manual testing doesn't scale</span>
+              <p className="text-muted-foreground">QA teams can't test thousands of scenarios</p>
             </div>
-          ))}
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="led led-red mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold text-foreground">Latency invisible to users</span>
+              <p className="text-muted-foreground">No visibility into VAD/STT/LLM/TTS breakdown</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="led led-red mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold text-foreground">Turkish language challenges</span>
+              <p className="text-muted-foreground">Agglutinative morphology, limited TTS options</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="led led-red mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold text-foreground">Inconsistent evaluation</span>
+              <p className="text-muted-foreground">No objective scoring for conversation quality</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 5: Voice Processing Pipeline
+    // SLIDE 3: Solution - High Level Architecture
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="pipeline" className="h-full p-6 md:p-10 overflow-auto">
+    <div key="solution" className="h-full p-6 md:p-8 overflow-auto relative">
+      <div className="absolute inset-0 bg-gradient-to-bl from-lcd-teal/5 via-transparent to-purple-500/5 animate-gradient pointer-events-none" />
+
+      <h2 className="hw-section-title mb-4 animate-slide-up relative z-10">Voila: Double-Agent Voice Testing</h2>
+
+      {/* System Architecture Diagram */}
+      <div className="glass-bezel p-4 mb-4 animate-scale-in stagger-1 relative z-10">
+        <div className="font-mono text-[9px] md:text-[11px] leading-relaxed">
+          <pre className="overflow-x-auto whitespace-pre">
+{`┌─────────────────────────────────────────────────────────────────┐
+│                     NEXT.JS ORCHESTRATOR                         │
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │  Session Manager: Creates rooms, spawns agents, monitors   │  │
+│  │  API Routes: /config, /scenario, /transcript, /telemetry   │  │
+│  └────────────────────────────────────────────────────────────┘  │
+└───────────────────┬─────────────────────────┬────────────────────┘
+                    │                         │
+                    ▼                         ▼
+     ┌──────────────────────┐     ┌──────────────────────┐
+     │   SUPPORT AGENT      │     │   CALLER AGENT       │
+     │   (Agent Under Test) │     │   (Test Simulator)   │
+     │                      │     │                      │
+     │  • Freya STT Turkish │     │  • Freya STT Turkish │
+     │  • fal.ai gpt-4o-mini│     │  • fal.ai gpt-4o-mini│
+     │  • Freya TTS (ali)   │     │  • Freya TTS (zeynep)│
+     │  • Silero VAD        │     │  • Silero VAD        │
+     └──────────┬───────────┘     └──────────┬───────────┘
+                │                             │
+                │    ┌───────────────────┐    │
+                └────►   LIVEKIT ROOM    ◄────┘
+                     │                   │
+                     │  48kHz PCM Audio  │
+                     │  20ms frames      │
+                     │  Data Channel:    │
+                     │   Turn signals    │
+                     │   UUID dedup      │
+                     │  Egress → R2/S3   │
+                     └───────────────────┘`}
+          </pre>
+        </div>
+      </div>
+
+      {/* Key Innovation Cards */}
+      <div className="grid md:grid-cols-3 gap-3 relative z-10">
+        {[
+          { icon: "🎯", title: "Scenario-Driven", desc: "Goal-oriented conversations with personas. Automatic completion detection." },
+          { icon: "📊", title: "Per-Turn Telemetry", desc: "VAD, STT, LLM TTFT, TTS timing breakdown. Overlap detection." },
+          { icon: "⚖️", title: "LLM-as-Judge", desc: "Automated scoring: accuracy, completeness, efficiency, tone." },
+        ].map((card, i) => (
+          <div key={card.title} className={`glass-card p-3 hover-lift hover-glow animate-slide-up stagger-${i + 2}`}>
+            <div className="lcd-panel text-center py-2 mb-2 animate-float" style={{ animationDelay: `${i * 0.3}s` }}>
+              <span className="text-xl">{card.icon}</span>
+            </div>
+            <h3 className="font-semibold text-sm mb-1">{card.title}</h3>
+            <p className="text-xs text-muted-foreground">{card.desc}</p>
+          </div>
+        ))}
+      </div>
+    </div>,
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SLIDE 4: Voice Pipeline - Detailed Timeline
+    // ─────────────────────────────────────────────────────────────────────────
+    <div key="pipeline" className="h-full p-6 md:p-8 overflow-auto">
       <h2 className="hw-section-title mb-4">Voice Processing Pipeline</h2>
 
-      {/* Pipeline Diagram */}
-      <div className="glass-bezel p-4 mb-4 overflow-x-auto">
-        <div className="flex items-center justify-between gap-1 min-w-[600px]">
-          {[
-            { icon: "🎤", label: "VAD", time: "0ms", provider: "Silero", highlight: false },
-            { icon: "📝", label: "STT", time: "+300ms", provider: "Freya", highlight: true },
-            { icon: "✨", label: "Correct", time: "+100ms", provider: "Few-shot", highlight: false },
-            { icon: "🧠", label: "LLM", time: "+200ms", provider: "fal.ai", highlight: true },
-            { icon: "🔊", label: "TTS", time: "+200ms", provider: "Freya", highlight: true },
-            { icon: "🎧", label: "Audio", time: "→", provider: "LiveKit", highlight: false },
-          ].map((stage, i, arr) => (
-            <div key={stage.label} className="flex items-center gap-1">
-              <div className="flex flex-col items-center">
-                <div className={`glass-card p-2 md:p-3 text-center ${stage.highlight ? "border border-lcd-teal/40" : ""}`}>
-                  <div className="text-lg md:text-xl mb-1">{stage.icon}</div>
-                  <div className={`text-[10px] md:text-xs font-semibold ${stage.highlight ? "text-lcd-teal" : ""}`}>{stage.label}</div>
-                  <div className="text-[8px] md:text-[10px] text-muted-foreground">{stage.provider}</div>
-                </div>
-                <div className="lcd-badge mt-1 text-[8px] md:text-[10px]">{stage.time}</div>
-              </div>
-              {i < arr.length - 1 && <span className="text-muted-foreground text-xs">→</span>}
+      {/* Timeline Diagram */}
+      <div className="glass-bezel p-4 mb-4">
+        <div className="font-mono text-[9px] md:text-[11px] leading-relaxed">
+          <div className="text-muted-foreground mb-2">RESPONSE TIMELINE (milliseconds from VAD end):</div>
+          <pre className="overflow-x-auto whitespace-pre bg-black/40 p-3 rounded">
+{`  0ms    ┃ VAD: END_OF_SPEECH detected (0.5s silence)
+         ┃
+  0ms    ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+         ┃  STT: Send 48kHz audio to Freya whisper-trt  ┃
+ 300ms   ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+         ┃  Raw: "merbaba bir pisa siperişi"
+         ┃
+ 300ms   ┣━━━━━━━━━━━━━━━━━━━━━━┓
+         ┃  STT Correction       ┃  Gemini → GPT-4o → Groq
+ 400ms   ┣━━━━━━━━━━━━━━━━━━━━━━┛
+         ┃  Fixed: "merhaba bir pizza siparişi"
+         ┃
+ 400ms   ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+         ┃  LLM: fal.ai gpt-4o-mini streaming         ┃
+ 600ms   ┃  ┗━ First Token (200ms TTFT)               ┃
+         ┃     Buffer until sentence boundary         ┃
+ 800ms   ┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+         ┃  First sentence: "Elbette!"
+         ┃
+ 800ms   ┣━━━━━━━━━━━━━━━━━━━━━┓
+         ┃  TTS: Freya streaming ┃  (GPU pre-warmed!)
+1000ms   ┣━━━━━━━━━━━━━━━━━━━━━┛
+         ┃  ▶ First audio chunk to LiveKit
+         ┃
+   🎯    ┃  TOTAL: ~1000ms user-perceived latency`}
+          </pre>
+        </div>
+      </div>
+
+      {/* Tech Stack Detail */}
+      <div className="grid md:grid-cols-4 gap-2">
+        {[
+          { icon: "🎤", label: "Freya STT", desc: "whisper-trt Turkish", time: "~300ms", sponsor: true },
+          { icon: "✨", label: "STT Correction", desc: "Few-shot + fallback", time: "~100ms", sponsor: false },
+          { icon: "🧠", label: "fal.ai LLM", desc: "gpt-4o-mini stream", time: "~200ms TTFT", sponsor: true },
+          { icon: "🔊", label: "Freya TTS", desc: "PCM streaming", time: "~200ms", sponsor: true },
+        ].map((s) => (
+          <div key={s.label} className={`glass-card p-2 ${s.sponsor ? "border border-lcd-teal/30" : ""}`}>
+            <div className="flex items-center gap-2 mb-1">
+              <span>{s.icon}</span>
+              <span className={`text-xs font-semibold ${s.sponsor ? "text-lcd-teal" : ""}`}>{s.label}</span>
             </div>
-          ))}
-        </div>
-        <div className="mt-3 text-center">
-          <div className="inline-block lcd-panel px-6 py-2">
-            <span className="text-xl md:text-2xl font-bold text-lcd-ink">&lt;1000ms</span>
-            <span className="ml-2 text-xs text-lcd-ink/70">Total Response Time</span>
+            <div className="text-[10px] text-muted-foreground">{s.desc}</div>
+            <div className="lcd-badge mt-1 text-[9px]">{s.time}</div>
           </div>
+        ))}
+      </div>
+    </div>,
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SLIDE 5: Turn-Taking System - State Machine
+    // ─────────────────────────────────────────────────────────────────────────
+    <div key="turn-taking" className="h-full p-6 md:p-8 overflow-auto">
+      <h2 className="hw-section-title mb-4">Hybrid Turn-Taking: 3-Layer Defense</h2>
+
+      {/* State Machine Diagram */}
+      <div className="glass-bezel p-4 mb-4">
+        <div className="font-mono text-[9px] md:text-[10px] leading-relaxed">
+          <pre className="overflow-x-auto whitespace-pre bg-black/40 p-3 rounded">
+{`CALLER AGENT                           SUPPORT AGENT
+════════════                           ══════════════
+
+[IDLE] ──┐                           ┌── [IDLE]
+         │ other_speaking=SET        │
+         │ listening_enabled=SET     │
+         │                           │
+         ▼                           ▼
+    [CHECK TURN]                [CHECK TURN]
+         │                           │
+         │ VAD: END_OF_SPEECH        │
+         ▼                           ▼
+    [WAIT FOR                   [WAIT FOR
+     RESPONDER_                  CALLER_
+     TURN_DONE]                  TURN_DONE]
+         │ timeout: 5s               │
+         ▼                           ▼
+    [PROCESSING]                [PROCESSING]
+         │                           │
+    STT → Correct               STT → Correct
+    LLM → Stream                LLM → Stream
+         │                           │
+         ▼                           ▼
+    [SPEAKING]                  [SPEAKING]
+         │                           │
+    listening_enabled.clear()   listening_enabled.clear()
+    "CALLER_SPEAKING" ────────► other_speaking.clear()
+         │                           │
+    Stream TTS audio            Stream TTS audio
+         │                           │
+    "CALLER_TURN_DONE" ────────► other_speaking.set()
+         │                           │
+    sleep(0.3s)                 sleep(1.0s)
+    listening_enabled.set()     listening_enabled.set()
+         │                           │
+         └──────────► [IDLE] ◄───────┘`}
+          </pre>
         </div>
       </div>
 
-      {/* Key Optimizations */}
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className="glass-card">
-          <h3 className="font-semibold text-foreground text-sm mb-2 flex items-center gap-2">
-            <span className="led led-active" />
-            Streaming Architecture
-          </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• LLM tokens stream → sentence segmentation</li>
-            <li>• Each sentence → TTS immediately</li>
-            <li>• Audio chunks → LiveKit in parallel</li>
-            <li className="text-foreground">→ First audio at 1s, not waiting for full response</li>
-          </ul>
+      {/* Three Layers */}
+      <div className="grid md:grid-cols-3 gap-3">
+        <div className="glass-card p-3 border-t-4 border-lcd-teal">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-6 h-6 rounded-full bg-lcd-teal/20 flex items-center justify-center text-xs font-bold text-lcd-teal">1</span>
+            <h4 className="font-semibold text-sm">Turn Signaling</h4>
+          </div>
+          <p className="text-xs text-muted-foreground mb-2">
+            Data channel messages with UUID deduplication
+          </p>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded">
+            CALLER_SPEAKING<br/>
+            CALLER_TURN_DONE<br/>
+            RESPONDER_READY:{"{uuid}"}
+          </div>
         </div>
 
-        <div className="glass-card">
-          <h3 className="font-semibold text-foreground text-sm mb-2 flex items-center gap-2">
-            <span className="led led-active" />
-            Audio Format Optimization
-          </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• TTS outputs raw PCM (not WAV) → lower overhead</li>
-            <li>• Caller: scipy anti-aliasing 16kHz → 48kHz</li>
-            <li>• Support: Native 16kHz, LiveKit resamples</li>
-            <li>• STT: Downsample to 16kHz → 3x smaller payload</li>
-          </ul>
+        <div className="glass-card p-3 border-t-4 border-lcd-teal">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-6 h-6 rounded-full bg-lcd-teal/20 flex items-center justify-center text-xs font-bold text-lcd-teal">2</span>
+            <h4 className="font-semibold text-sm">VAD Muting</h4>
+          </div>
+          <p className="text-xs text-muted-foreground mb-2">
+            Don't process own audio echoing back
+          </p>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded">
+            listening_enabled.clear()<br/>
+            # speak...<br/>
+            listening_enabled.set()
+          </div>
+        </div>
+
+        <div className="glass-card p-3 border-t-4 border-lcd-teal">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-6 h-6 rounded-full bg-lcd-teal/20 flex items-center justify-center text-xs font-bold text-lcd-teal">3</span>
+            <h4 className="font-semibold text-sm">Turn Waiting</h4>
+          </div>
+          <p className="text-xs text-muted-foreground mb-2">
+            Wait for explicit TURN_DONE signal
+          </p>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded">
+            # VAD fires<br/>
+            await other_speaking.wait()<br/>
+            # Safe to respond
+          </div>
         </div>
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 6: Turn-Taking System (Technical Deep Dive)
+    // SLIDE 6: STT Correction - Few-Shot + Provider Chain
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="turn-taking" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-4">Hybrid Turn-Taking System</h2>
-
-      {/* The Problem */}
-      <div className="glass-card mb-4 border-l-4 border-destructive p-3">
-        <h3 className="font-semibold text-foreground text-sm mb-2">Problem: TTS Sentence Gaps Trigger VAD</h3>
-        <div className="font-mono text-[9px] md:text-[10px] bg-black/40 p-2 rounded overflow-x-auto">
-          <span className="text-lcd-teal">Support:</span> "Merhaba!" <span className="text-destructive">[gap]</span> "Size nasıl..." <span className="text-destructive">← VAD fires → Caller interrupts!</span>
-        </div>
-      </div>
-
-      {/* The Solution - 3 Layer Defense */}
-      <div className="grid md:grid-cols-3 gap-3 mb-4">
-        <div className="glass-bezel p-3">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="w-5 h-5 rounded-full bg-lcd-teal/20 flex items-center justify-center text-[10px] font-bold text-lcd-teal">1</span>
-            <h4 className="font-semibold text-foreground text-xs">Turn Signaling</h4>
-          </div>
-          <p className="text-[10px] text-muted-foreground mb-2">Data channel messages with UUID dedup</p>
-          <div className="font-mono text-[9px] bg-black/40 p-2 rounded space-y-0.5">
-            <div className="text-lcd-teal">CALLER_SPEAKING</div>
-            <div className="text-lcd-teal">CALLER_TURN_DONE</div>
-            <div className="text-led-active">RESPONDER_SPEAKING</div>
-            <div className="text-led-active">RESPONDER_TURN_DONE</div>
-          </div>
-        </div>
-
-        <div className="glass-bezel p-3">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="w-5 h-5 rounded-full bg-lcd-teal/20 flex items-center justify-center text-[10px] font-bold text-lcd-teal">2</span>
-            <h4 className="font-semibold text-foreground text-xs">VAD Muting</h4>
-          </div>
-          <p className="text-[10px] text-muted-foreground mb-2">Don't process own audio echo</p>
-          <div className="font-mono text-[9px] bg-black/40 p-2 rounded space-y-0.5">
-            <div className="text-lcd-teal">listening_enabled.clear()</div>
-            <div className="text-muted-foreground"># ... speak ...</div>
-            <div className="text-lcd-teal">listening_enabled.set()</div>
-          </div>
-        </div>
-
-        <div className="glass-bezel p-3">
-          <div className="flex items-center gap-2 mb-2">
-            <span className="w-5 h-5 rounded-full bg-lcd-teal/20 flex items-center justify-center text-[10px] font-bold text-lcd-teal">3</span>
-            <h4 className="font-semibold text-foreground text-xs">Turn Waiting</h4>
-          </div>
-          <p className="text-[10px] text-muted-foreground mb-2">Wait for explicit TURN_DONE</p>
-          <div className="font-mono text-[9px] bg-black/40 p-2 rounded space-y-0.5">
-            <div className="text-muted-foreground"># VAD fires...</div>
-            <div className="text-lcd-teal">await other_speaking.wait()</div>
-            <div className="text-muted-foreground"># Safe to respond</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Result Comparison */}
-      <div className="grid md:grid-cols-2 gap-4">
-        <div className="glass-card p-3 border-l-4 border-destructive">
-          <h4 className="text-xs text-muted-foreground mb-2">BEFORE (VAD Only)</h4>
-          <div className="text-2xl font-bold text-destructive">15-20%</div>
-          <div className="text-[10px] text-muted-foreground">Turn overlap rate</div>
-        </div>
-        <div className="glass-card p-3 border-l-4 border-led-active">
-          <h4 className="text-xs text-muted-foreground mb-2">AFTER (Hybrid)</h4>
-          <div className="text-2xl font-bold text-led-active">&lt;2%</div>
-          <div className="text-[10px] text-muted-foreground">Turn overlap rate (8x better)</div>
-        </div>
-      </div>
-    </div>,
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 7: STT Correction System
-    // ─────────────────────────────────────────────────────────────────────────
-    <div key="stt-correction" className="h-full p-6 md:p-10 overflow-auto">
+    <div key="stt" className="h-full p-6 md:p-8 overflow-auto">
       <h2 className="hw-section-title mb-4">Few-Shot STT Correction</h2>
 
-      {/* Problem */}
-      <div className="glass-card mb-4 border-l-4 border-destructive p-3">
-        <h3 className="font-semibold text-foreground text-sm mb-2">Problem: TTS → STT Artifacts</h3>
-        <p className="text-xs text-muted-foreground mb-2">
-          Synthetic TTS prosody confuses Whisper. Turkish compounds the issue.
-        </p>
-        <div className="font-mono text-xs bg-black/40 p-2 rounded">
-          <span className="text-destructive">Raw STT:</span> "merbaba bir pisa siperişi vermek istiyorum"
+      {/* Problem → Solution */}
+      <div className="grid md:grid-cols-2 gap-4 mb-4">
+        <div className="glass-card border-l-4 border-destructive p-3">
+          <h3 className="font-semibold text-sm mb-2 text-destructive">Old Approach (60% accuracy)</h3>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded mb-2">
+            System: "Sen bir STT düzeltme asistanısın..."<br/>
+            User: "merbaba bir pisa siperişi"<br/>
+            <span className="text-destructive">Output: "Düzeltilmiş: merhaba..."</span>
+          </div>
+          <ul className="text-xs text-muted-foreground space-y-1">
+            <li>❌ Models add unwanted prefixes</li>
+            <li>❌ Small models don't follow instructions</li>
+            <li>❌ Single point of failure</li>
+          </ul>
+        </div>
+
+        <div className="glass-card border-l-4 border-led-active p-3">
+          <h3 className="font-semibold text-sm mb-2 text-led-active">New Approach (95% accuracy)</h3>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded mb-2">
+            User: "Merbaba bodrimda"<br/>
+            <span className="text-led-active">Asst: "Merhaba Bodrum'da"</span><br/>
+            User: "konardırmak istiyorsunuz"<br/>
+            <span className="text-led-active">Asst: "konaklamak istiyorsunuz"</span><br/>
+            User: {"{actual_input}"}
+          </div>
+          <ul className="text-xs text-muted-foreground space-y-1">
+            <li>✅ Few-shot shows exact format</li>
+            <li>✅ Works with smaller, faster models</li>
+            <li>✅ Multi-provider fallback chain</li>
+          </ul>
         </div>
       </div>
 
-      {/* Solution */}
-      <div className="grid md:grid-cols-2 gap-4 mb-4">
-        <div className="glass-bezel p-3">
-          <h3 className="font-semibold text-foreground text-sm mb-2">Few-Shot Prompt</h3>
-          <div className="font-mono text-[9px] bg-black/40 p-2 rounded space-y-1 max-h-40 overflow-auto">
-            <div className="text-muted-foreground"># System: Türkçe STT düzeltici</div>
-            <div className="border-t border-white/10 pt-1 mt-1">
-              <div><span className="text-lcd-teal">User:</span> Merbaba bu hafta sonu bodrimda</div>
-              <div><span className="text-led-active">Asst:</span> Merhaba bu hafta sonu Bodrum'da</div>
-            </div>
-            <div className="border-t border-white/10 pt-1 mt-1">
-              <div><span className="text-lcd-teal">User:</span> konardırmak istiyorsunuz</div>
-              <div><span className="text-led-active">Asst:</span> konaklamak istiyorsunuz</div>
-            </div>
-            <div className="border-t border-white/10 pt-1 mt-1">
-              <div><span className="text-lcd-teal">User:</span> {"{actual_input}"}</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="glass-bezel p-3">
-          <h3 className="font-semibold text-foreground text-sm mb-2">Provider Chain</h3>
-          <div className="space-y-2">
-            {[
-              { name: "Gemini Flash", latency: "100-200ms", rate: "95%", primary: true },
-              { name: "GPT-4o-mini", latency: "200-300ms", rate: "90%", primary: false },
-              { name: "Groq Llama 70B", latency: "300-400ms", rate: "85%", primary: false },
-            ].map((p) => (
-              <div key={p.name} className="lcd-strip py-1.5">
-                <div className="flex items-center gap-2">
+      {/* Provider Chain */}
+      <div className="glass-bezel p-4">
+        <h3 className="hw-section-title text-xs mb-3">Provider Chain (Fastest → Most Capable)</h3>
+        <div className="flex items-center gap-2 overflow-x-auto pb-2">
+          {[
+            { name: "Gemini Flash", latency: "100-200ms", rate: "95%", primary: true },
+            { name: "GPT-4o-mini", latency: "200-300ms", rate: "90%", primary: false },
+            { name: "Groq Llama 70B", latency: "300-400ms", rate: "85%", primary: false },
+          ].map((p, i, arr) => (
+            <div key={p.name} className="flex items-center gap-2">
+              <div className={`glass-card p-3 shrink-0 ${p.primary ? "border border-led-active/40" : ""}`}>
+                <div className="flex items-center gap-2 mb-1">
                   <span className={`led ${p.primary ? "led-active" : ""}`} />
                   <span className="font-semibold text-xs">{p.name}</span>
                 </div>
-                <div className="flex gap-3 text-[10px]">
-                  <span>{p.latency}</span>
-                  <span className="text-led-active">{p.rate}</span>
-                </div>
+                <div className="text-[10px] text-muted-foreground">{p.latency}</div>
+                <div className="lcd-badge mt-1 text-[9px]">{p.rate} success</div>
               </div>
-            ))}
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-2">
-            Graceful degradation: fastest first, fall back to more capable
-          </p>
-        </div>
-      </div>
-
-      {/* Result */}
-      <div className="glass-card">
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="font-mono text-xs bg-black/40 p-2 rounded">
-            <div><span className="text-destructive">Before:</span> "merbaba bir pisa siperişi"</div>
-            <div className="mt-1"><span className="text-led-active">After:</span> "merhaba bir pizza siparişi"</div>
-          </div>
-          <div className="text-right">
-            <div className="text-2xl font-bold text-led-active">95%</div>
-            <div className="text-[10px] text-muted-foreground">Correction accuracy (+35%)</div>
-          </div>
-        </div>
-      </div>
-    </div>,
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 8: TTS Warmup & Latency
-    // ─────────────────────────────────────────────────────────────────────────
-    <div key="latency" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-4">TTS Warmup & Latency</h2>
-
-      <div className="grid md:grid-cols-2 gap-4 mb-4">
-        {/* Cold Start Problem */}
-        <div className="glass-bezel p-3">
-          <h3 className="font-semibold text-foreground text-sm mb-2 flex items-center gap-2">
-            <span className="led led-red" />
-            Problem: Cold Starts
-          </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• Freya TTS cold start: <span className="text-destructive font-bold">6000ms</span></li>
-            <li>• GPU instances spin down after ~5-10 min idle</li>
-            <li>• First response severely impacted</li>
-          </ul>
-          <div className="lcd-strip mt-3">
-            <span className="text-xs">First Response (Cold)</span>
-            <span className="text-destructive font-bold">6.8s</span>
-          </div>
-        </div>
-
-        {/* Solution */}
-        <div className="glass-bezel p-3">
-          <h3 className="font-semibold text-foreground text-sm mb-2 flex items-center gap-2">
-            <span className="led led-active" />
-            Solution: Pre-Warm + Keepalive
-          </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• Worker startup: Pre-warm STT + TTS endpoints</li>
-            <li>• Background thread: Ping every 3 minutes</li>
-            <li>• Per-job check: Quick validation, fast if warm</li>
-          </ul>
-          <div className="lcd-strip mt-3">
-            <span className="text-xs">First Response (Warm)</span>
-            <span className="text-led-active font-bold">1.0s</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Telemetry Breakdown */}
-      <div className="glass-card mb-4">
-        <h3 className="hw-section-title text-xs mb-3">Per-Turn Telemetry</h3>
-        <div className="grid grid-cols-4 gap-2">
-          {[
-            { label: "VAD", value: "~50ms", color: "text-foreground" },
-            { label: "STT", value: "~300ms", color: "text-lcd-teal" },
-            { label: "LLM TTFT", value: "~200ms", color: "text-foreground" },
-            { label: "TTS First", value: "~200ms", color: "text-lcd-teal" },
-          ].map((m) => (
-            <div key={m.label} className="lcd-strip flex-col items-center py-2">
-              <span className="lcd-strip-label text-[10px]">{m.label}</span>
-              <span className={`font-bold text-xs ${m.color}`}>{m.value}</span>
+              {i < arr.length - 1 && <span className="text-muted-foreground shrink-0">→ fallback →</span>}
             </div>
           ))}
         </div>
+        <div className="mt-3 font-mono text-[10px] bg-black/40 p-2 rounded">
+          Input: "merbaba bir pisa siperişi" → Output: "merhaba bir pizza siparişi" ✅
+        </div>
+      </div>
+    </div>,
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SLIDE 7: TTS Warmup - Cold Start Elimination
+    // ─────────────────────────────────────────────────────────────────────────
+    <div key="warmup" className="h-full p-6 md:p-8 overflow-auto">
+      <h2 className="hw-section-title mb-4">TTS Pre-Warming & Keepalive</h2>
+
+      {/* Before/After Timeline */}
+      <div className="grid md:grid-cols-2 gap-4 mb-4">
+        <div className="glass-bezel p-3 border-l-4 border-destructive">
+          <h3 className="font-semibold text-sm mb-2 text-destructive">Without Warmup (Cold GPU)</h3>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded">
+            0ms    VAD end<br/>
+            300ms  STT complete<br/>
+            400ms  STT correction<br/>
+            600ms  LLM first token<br/>
+            800ms  First sentence → TTS<br/>
+            <span className="text-destructive">6800ms First audio! (6s cold start)</span><br/>
+            <br/>
+            <span className="text-destructive">🎯 TOTAL: 6800ms ❌</span>
+          </div>
+        </div>
+
+        <div className="glass-bezel p-3 border-l-4 border-led-active">
+          <h3 className="font-semibold text-sm mb-2 text-led-active">With Pre-Warm + Keepalive</h3>
+          <div className="font-mono text-[9px] bg-black/40 p-2 rounded">
+            0ms    VAD end<br/>
+            300ms  STT complete (warm)<br/>
+            400ms  STT correction<br/>
+            600ms  LLM first token<br/>
+            800ms  First sentence → TTS<br/>
+            <span className="text-led-active">1000ms First audio! (GPU warm)</span><br/>
+            <br/>
+            <span className="text-led-active">🎯 TOTAL: 1000ms ✅</span>
+          </div>
+        </div>
       </div>
 
-      {/* Impact */}
-      <div className="glass-card">
-        <h3 className="hw-section-title text-xs mb-3">Impact</h3>
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div>
-            <div className="text-xs text-muted-foreground mb-1">6.5x faster first response</div>
-            <div className="flex items-center gap-3">
-              <span className="text-destructive">6800ms</span>
-              <span className="text-muted-foreground">→</span>
-              <span className="text-led-active font-bold text-lg">1000ms</span>
+      {/* How It Works */}
+      <div className="glass-card p-4">
+        <h3 className="hw-section-title text-xs mb-3">Keepalive System</h3>
+        <div className="grid md:grid-cols-3 gap-3 text-xs">
+          <div className="flex items-start gap-2">
+            <span className="led led-active mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold">Worker Startup</span>
+              <p className="text-muted-foreground">Pre-warm STT + TTS before accepting jobs</p>
             </div>
           </div>
-          <div className="lcd-panel px-6 py-3 text-center">
-            <div className="text-2xl font-bold text-lcd-ink">&lt;1s</div>
-            <div className="text-[10px] text-lcd-ink/70">Consistent Response</div>
+          <div className="flex items-start gap-2">
+            <span className="led led-active mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold">Background Thread</span>
+              <p className="text-muted-foreground">Ping fal.ai every 3 min to prevent spin-down</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="led led-active mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold">Per-Job Check</span>
+              <p className="text-muted-foreground">Quick warm validation before each session</p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 text-center">
+          <div className="inline-block lcd-panel px-6 py-3">
+            <span className="text-2xl font-bold text-lcd-ink">6.8× faster</span>
+            <span className="ml-2 text-sm text-lcd-ink/70">first response</span>
           </div>
         </div>
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 9: Performance Results
+    // SLIDE 8: Performance Results
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="results" className="h-full p-6 md:p-10 overflow-auto">
-      <h2 className="hw-section-title mb-4">Performance Results</h2>
+    <div key="results" className="h-full p-6 md:p-8 overflow-auto relative">
+      {/* Subtle animated background */}
+      <div className="absolute inset-0 bg-gradient-to-br from-led-active/5 via-transparent to-lcd-teal/5 animate-gradient pointer-events-none" />
+
+      <h2 className="hw-section-title mb-4 animate-slide-up relative z-10">Performance Achievements</h2>
 
       {/* Before/After Comparison */}
-      <div className="grid md:grid-cols-2 gap-4 mb-4">
-        <div className="glass-bezel p-4">
-          <h3 className="text-center text-xs text-muted-foreground mb-3">BEFORE OPTIMIZATIONS</h3>
-          <div className="space-y-2">
-            {[
-              { label: "Turn Overlap", value: "15-20%" },
-              { label: "STT Correction", value: "~60%" },
-              { label: "First Response", value: "~6500ms" },
-              { label: "Avg Response", value: "~1500ms" },
-            ].map((item) => (
-              <div key={item.label} className="lcd-strip">
-                <span className="text-xs">{item.label}</span>
-                <span className="text-destructive text-xs">{item.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="glass-bezel p-4 border border-led-active/30">
-          <h3 className="text-center text-xs text-led-active mb-3">AFTER OPTIMIZATIONS</h3>
-          <div className="space-y-2">
-            {[
-              { label: "Turn Overlap", value: "<2%", improvement: "8x better" },
-              { label: "STT Correction", value: "~95%", improvement: "+35%" },
-              { label: "First Response", value: "~1000ms", improvement: "6.5x faster" },
-              { label: "Avg Response", value: "~1000ms", improvement: "1.5x faster" },
-            ].map((item) => (
-              <div key={item.label} className="lcd-strip">
-                <span className="text-xs">{item.label}</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-led-active font-bold text-xs">{item.value}</span>
-                  <span className="text-[9px] text-muted-foreground">{item.improvement}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+      <div className="glass-bezel p-4 mb-4 animate-scale-in stagger-1 relative z-10">
+        <div className="font-mono text-[10px] leading-relaxed">
+          <pre className="overflow-x-auto whitespace-pre bg-black/40 p-3 rounded">
+{`╔═══════════════════════════════════════════════════════════════╗
+║              SYSTEM PERFORMANCE COMPARISON                     ║
+╠═══════════════════════════════════════════════════════════════╣
+║                                                               ║
+║  METRIC                    BEFORE          AFTER    IMPROVE   ║
+║  ─────────────────────────────────────────────────────────    ║
+║  Turn Overlap Rate         15-20%          <2%       8× ✅    ║
+║  STT Correction            ~60%            ~95%     +35% ✅   ║
+║  First Response            ~6500ms         ~1000ms  6.5× ✅   ║
+║  Average Response          ~1500ms         ~1000ms  1.5× ✅   ║
+║  Conversation Quality      Choppy          Natural        ✅   ║
+║                                                               ║
+╚═══════════════════════════════════════════════════════════════╝`}
+          </pre>
         </div>
       </div>
 
-      {/* Key Achievements Summary */}
-      <div className="glass-card">
-        <h3 className="hw-section-title text-xs mb-3">Key Innovations</h3>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
-          <div>
-            <div className="text-xl md:text-2xl font-bold text-led-active">&lt;1s</div>
-            <div className="text-[10px] text-muted-foreground">Response</div>
+      {/* Key Metrics Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 relative z-10">
+        {[
+          { value: "<1s", label: "Response Time", sub: "user-perceived" },
+          { value: "<2%", label: "Turn Overlap", sub: "vs 15-20% typical" },
+          { value: "95%", label: "STT Accuracy", sub: "with correction" },
+          { value: "3min", label: "Keepalive", sub: "prevents cold start" },
+        ].map((m, i) => (
+          <div key={m.label} className={`glass-card p-3 text-center hover-lift hover-glow animate-bounce-in stagger-${i + 2}`}>
+            <div className="text-2xl md:text-3xl font-bold text-led-active">{m.value}</div>
+            <div className="text-xs font-medium mt-1">{m.label}</div>
+            <div className="text-[10px] text-muted-foreground">{m.sub}</div>
           </div>
-          <div>
-            <div className="text-xl md:text-2xl font-bold text-led-active">&lt;2%</div>
-            <div className="text-[10px] text-muted-foreground">Overlap</div>
-          </div>
-          <div>
-            <div className="text-xl md:text-2xl font-bold text-led-active">95%</div>
-            <div className="text-[10px] text-muted-foreground">STT Accuracy</div>
-          </div>
-          <div>
-            <div className="text-xl md:text-2xl font-bold text-led-active">3-min</div>
-            <div className="text-[10px] text-muted-foreground">Keepalive</div>
-          </div>
-        </div>
+        ))}
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 10: Demo / Screenshots
+    // SLIDE 9: Demo Screenshots
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="demo" className="h-full p-6 md:p-10 overflow-auto">
+    <div key="demo" className="h-full p-6 md:p-8 overflow-auto">
       <h2 className="hw-section-title mb-4">Platform Demo</h2>
 
       <div className="grid md:grid-cols-2 gap-4">
         {[
-          { icon: "🎙️", title: "Live Voice Testing", desc: "Real-time conversation UI" },
-          { icon: "📊", title: "Telemetry Dashboard", desc: "Per-turn latency breakdown" },
-          { icon: "⚖️", title: "LLM-as-Judge Scoring", desc: "Automated evaluation results" },
-          { icon: "🎯", title: "Scenario Builder", desc: "Goal & persona configuration" },
+          { icon: "🎙️", title: "Live Voice Testing", desc: "Real-time conversation with turn indicators" },
+          { icon: "📊", title: "Telemetry Dashboard", desc: "Per-turn VAD/STT/LLM/TTS breakdown" },
+          { icon: "⚖️", title: "LLM-as-Judge", desc: "Automated accuracy, tone, completeness scoring" },
+          { icon: "🎯", title: "Scenario Builder", desc: "Goal-driven personas with completion detection" },
         ].map((item) => (
           <div key={item.title} className="glass-card">
-            <h3 className="font-semibold text-foreground text-sm mb-2 flex items-center gap-2">
+            <h3 className="font-semibold text-sm mb-2 flex items-center gap-2">
               <span className="led led-teal" />
               {item.title}
             </h3>
@@ -790,7 +731,7 @@ export default function PitchPage() {
               <div className="text-center text-muted-foreground">
                 <div className="text-3xl mb-2">{item.icon}</div>
                 <div className="text-xs">{item.desc}</div>
-                <div className="text-[10px] mt-1">[Screenshot placeholder]</div>
+                <div className="text-[10px] mt-1 opacity-50">[Screenshot placeholder]</div>
               </div>
             </div>
           </div>
@@ -799,167 +740,300 @@ export default function PitchPage() {
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 11: Market Opportunity
+    // SLIDE 10: Market & Customers
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="market" className="h-full p-6 md:p-10 overflow-auto">
+    <div key="market" className="h-full p-6 md:p-8 overflow-auto">
       <h2 className="hw-section-title mb-4">Market Opportunity</h2>
 
       {/* Target Customers */}
       <div className="grid md:grid-cols-2 gap-4 mb-4">
-        <div className="glass-card">
-          <h3 className="font-semibold text-foreground text-sm mb-3 flex items-center gap-2">
-            <span className="led led-active" />
-            Call Centers Deploying Voice AI
+        <div className="glass-card p-4">
+          <h3 className="font-semibold text-base mb-3 flex items-center gap-2">
+            <span className="lcd-panel px-2 py-1">🏢</span>
+            Enterprise Call Centers
           </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• Banks, telcos, airlines, e-commerce</li>
-            <li>• Regulatory compliance requirements</li>
-            <li>• Need automated QA at scale</li>
-            <li>• Pay for guaranteed SLA on voice quality</li>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>Banks & Telcos:</strong> IVR systems handling millions of calls</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>Airlines & Hotels:</strong> Booking systems with complex flows</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>E-commerce:</strong> Customer service automation</span>
+            </li>
           </ul>
+          <div className="lcd-strip mt-3 text-xs">
+            <span>Pain:</span>
+            <span>Manual QA costs $15K+/month per tester</span>
+          </div>
         </div>
 
-        <div className="glass-card">
-          <h3 className="font-semibold text-foreground text-sm mb-3 flex items-center gap-2">
-            <span className="led led-active" />
+        <div className="glass-card p-4">
+          <h3 className="font-semibold text-base mb-3 flex items-center gap-2">
+            <span className="lcd-panel px-2 py-1">🛠️</span>
             Voice AI Platform Vendors
           </h3>
-          <ul className="space-y-1.5 text-xs text-muted-foreground">
-            <li>• Conversational AI companies</li>
-            <li>• Need to validate agent behavior</li>
-            <li>• Latency regression detection</li>
-            <li>• Continuous integration for voice</li>
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>Conversational AI:</strong> Pre-deploy validation at scale</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>Voice Cloning:</strong> Quality assurance for generated voices</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="led led-active mt-1.5 shrink-0" />
+              <span><strong>CI/CD Integration:</strong> Automated regression testing</span>
+            </li>
           </ul>
-        </div>
-      </div>
-
-      {/* Market Size */}
-      <div className="glass-bezel p-4 mb-4">
-        <h3 className="hw-section-title text-xs mb-3">Market Size</h3>
-        <div className="grid grid-cols-3 gap-4 text-center">
-          <div>
-            <div className="hw-stat-value text-xl md:text-2xl">$4.5B</div>
-            <div className="text-[10px] text-muted-foreground">Conv. AI Market (2024)</div>
-          </div>
-          <div>
-            <div className="hw-stat-value text-xl md:text-2xl">22%</div>
-            <div className="text-[10px] text-muted-foreground">CAGR through 2030</div>
-          </div>
-          <div>
-            <div className="hw-stat-value text-xl md:text-2xl">$500M</div>
-            <div className="text-[10px] text-muted-foreground">Voice AI Testing TAM</div>
+          <div className="lcd-strip mt-3 text-xs">
+            <span>Pain:</span>
+            <span>Can't detect latency regressions before prod</span>
           </div>
         </div>
       </div>
 
-      {/* Business Model */}
-      <div className="glass-card">
-        <h3 className="hw-section-title text-xs mb-3">Business Model</h3>
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            { tier: "Starter", price: "$99/mo", desc: "100 sessions" },
-            { tier: "Pro", price: "$499/mo", desc: "1000 sessions + API", highlight: true },
-            { tier: "Enterprise", price: "Custom", desc: "Unlimited + SLA" },
-          ].map((plan) => (
-            <div key={plan.tier} className={`lcd-strip flex-col items-center py-3 ${plan.highlight ? "border border-lcd-teal/30" : ""}`}>
-              <div className="text-xs font-bold">{plan.tier}</div>
-              <div className="text-lg font-bold text-lcd-teal">{plan.price}</div>
-              <div className="text-[10px] text-muted-foreground">{plan.desc}</div>
+      {/* Market Size & Business Model */}
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className="glass-bezel p-4">
+          <h3 className="hw-section-title text-xs mb-3">Market Size</h3>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div>
+              <div className="text-xl font-bold text-lcd-teal">$4.5B</div>
+              <div className="text-[10px] text-muted-foreground">Conv. AI (2024)</div>
             </div>
-          ))}
+            <div>
+              <div className="text-xl font-bold text-lcd-teal">22%</div>
+              <div className="text-[10px] text-muted-foreground">CAGR → 2030</div>
+            </div>
+            <div>
+              <div className="text-xl font-bold text-lcd-teal">$500M</div>
+              <div className="text-[10px] text-muted-foreground">Testing TAM</div>
+            </div>
+          </div>
         </div>
+
+        <div className="glass-bezel p-4">
+          <h3 className="hw-section-title text-xs mb-3">Business Model</h3>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="lcd-strip flex-col py-2">
+              <div className="text-xs font-bold">Starter</div>
+              <div className="text-lg font-bold text-lcd-teal">$99</div>
+              <div className="text-[10px]">100 sessions</div>
+            </div>
+            <div className="lcd-strip flex-col py-2 border border-lcd-teal/40">
+              <div className="text-xs font-bold">Pro</div>
+              <div className="text-lg font-bold text-lcd-teal">$499</div>
+              <div className="text-[10px]">1K + API</div>
+            </div>
+            <div className="lcd-strip flex-col py-2">
+              <div className="text-xs font-bold">Enterprise</div>
+              <div className="text-lg font-bold text-lcd-teal">Custom</div>
+              <div className="text-[10px]">Unlimited</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>,
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // SLIDE 11: Why Voila Wins
+    // ─────────────────────────────────────────────────────────────────────────
+    <div key="why" className="h-full p-6 md:p-8 overflow-auto relative">
+      {/* Animated gradient background */}
+      <div className="absolute inset-0 bg-gradient-to-br from-lcd-teal/5 via-transparent to-led-active/5 animate-gradient pointer-events-none" />
+
+      <h2 className="hw-section-title mb-4 animate-slide-up relative z-10">Why Voila Wins</h2>
+
+      <div className="grid md:grid-cols-2 gap-4 mb-4 relative z-10">
+        {[
+          {
+            title: "Technical Excellence (35%)",
+            items: [
+              "Sub-second response with streaming pipeline",
+              "Hybrid turn-taking eliminates overlap",
+              "Efficient Freya + fal.ai API usage with keepalive",
+              "Per-turn telemetry for debugging",
+            ],
+          },
+          {
+            title: "Innovation (25%)",
+            items: [
+              "Double-agent architecture (unique approach)",
+              "Few-shot STT correction with fallback chain",
+              "LLM-as-Judge for objective evaluation",
+              "Solves real problem: voice AI testing gap",
+            ],
+          },
+          {
+            title: "User Experience (20%)",
+            items: [
+              "Natural conversation flow (<2% overlap)",
+              "Turkish-native voices (ali/zeynep)",
+              "95% STT accuracy post-correction",
+              "Graceful error recovery",
+            ],
+          },
+          {
+            title: "Commercialization (20%)",
+            items: [
+              "Clear customer segments (call centers, platforms)",
+              "SaaS pricing model ready",
+              "$500M+ TAM in voice AI testing",
+              "Horizontal scalability (parallel tests)",
+            ],
+          },
+        ].map((card, cardIdx) => (
+          <div key={card.title} className={`glass-card p-4 hover-lift hover-glow animate-slide-up stagger-${cardIdx + 1}`}>
+            <h3 className="font-semibold text-base mb-3 text-lcd-teal">{card.title}</h3>
+            <ul className="space-y-2 text-sm text-muted-foreground">
+              {card.items.map((item, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <span className="text-led-active animate-bounce-in" style={{ animationDelay: `${(cardIdx * 4 + i) * 0.1}s` }}>✓</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
     // SLIDE 12: Team
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="team" className="h-full p-6 md:p-10 flex flex-col items-center justify-center">
-      <h2 className="hw-section-title mb-6">Team</h2>
+    <div key="team" className="h-full p-6 md:p-8 flex flex-col items-center justify-center relative overflow-hidden">
+      {/* Animated background */}
+      <div className="absolute inset-0 bg-gradient-to-tr from-lcd-teal/5 via-transparent to-purple-500/5 animate-gradient" />
 
-      <div className="grid grid-cols-2 gap-6 max-w-lg w-full mb-6">
-        {[1, 2].map((i) => (
-          <div key={i} className="glass-card text-center p-4">
-            <div className="w-16 h-16 md:w-20 md:h-20 rounded-full bg-lcd-teal/20 mx-auto mb-3 flex items-center justify-center">
-              <span className="text-2xl md:text-3xl">👤</span>
+      <h2 className="hw-section-title mb-8 animate-slide-up relative z-10">Team</h2>
+
+      <div className="grid grid-cols-3 gap-4 md:gap-6 max-w-2xl w-full mb-6 relative z-10">
+        {[
+          { name: "Rana Pay Çenesiz", role: "Product & Design", emoji: "🎨", delay: 1 },
+          { name: "Oğuzhan Şimşek", role: "Backend & AI", emoji: "🧠", delay: 2 },
+          { name: "Emre Arslan", role: "Full-Stack & Infra", emoji: "⚡", delay: 3 },
+        ].map((member) => (
+          <div
+            key={member.name}
+            className={`glass-card text-center p-4 hover-lift hover-glow animate-bounce-in stagger-${member.delay}`}
+          >
+            <div className="w-14 h-14 md:w-16 md:h-16 rounded-full bg-gradient-to-br from-lcd-teal/30 to-purple-500/30 mx-auto mb-3 flex items-center justify-center animate-float" style={{ animationDelay: `${member.delay * 0.3}s` }}>
+              <span className="text-xl md:text-2xl">{member.emoji}</span>
             </div>
-            <h3 className="font-semibold text-foreground text-sm">[Team Member {i}]</h3>
-            <p className="text-xs text-muted-foreground">[Role/Background]</p>
+            <h3 className="font-semibold text-foreground text-sm">{member.name}</h3>
+            <p className="text-xs text-muted-foreground">{member.role}</p>
           </div>
         ))}
       </div>
 
-      <p className="text-xs text-muted-foreground text-center max-w-md">
-        [Add team background, relevant experience, why you're the right team to build this]
-      </p>
+      <div className="glass-bezel p-4 max-w-lg animate-slide-up stagger-4 relative z-10">
+        <div className="flex items-center justify-center gap-6 text-center">
+          <div className="flex flex-col items-center">
+            <div className="text-2xl font-bold text-lcd-teal">🇹🇷</div>
+            <div className="text-xs text-muted-foreground mt-1">Based in Turkey</div>
+          </div>
+          <div className="h-8 w-px bg-white/10" />
+          <div className="flex flex-col items-center">
+            <div className="text-2xl font-bold text-lcd-teal">🚀</div>
+            <div className="text-xs text-muted-foreground mt-1">Ready to Scale</div>
+          </div>
+          <div className="h-8 w-px bg-white/10" />
+          <div className="flex flex-col items-center">
+            <div className="text-2xl font-bold text-lcd-teal">💡</div>
+            <div className="text-xs text-muted-foreground mt-1">Voice AI Experts</div>
+          </div>
+        </div>
+      </div>
     </div>,
 
     // ─────────────────────────────────────────────────────────────────────────
-    // SLIDE 13: Call to Action
+    // SLIDE 13: CTA
     // ─────────────────────────────────────────────────────────────────────────
-    <div key="cta" className="h-full flex flex-col items-center justify-center p-6">
-      {/* Logo */}
-      <div className="glass-bezel p-4 md:p-6 mb-6">
-        <div className="lcd-panel px-8 md:px-10 py-4 md:py-6">
-          <h1 className="text-4xl md:text-5xl font-bold tracking-tight text-lcd-ink">
+    <div key="cta" className="h-full flex flex-col items-center justify-center p-6 relative overflow-hidden">
+      {/* Animated background with multiple gradients */}
+      <div className="absolute inset-0 bg-gradient-to-br from-lcd-teal/10 via-transparent to-purple-500/10 animate-gradient" />
+      <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-lcd-teal/5 to-transparent animate-gradient" style={{ animationDelay: "1.5s" }} />
+
+      {/* Floating particles */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        {[...Array(8)].map((_, i) => (
+          <div
+            key={i}
+            className="absolute w-3 h-3 rounded-full bg-lcd-teal/20 animate-float"
+            style={{
+              left: `${10 + i * 12}%`,
+              top: `${15 + (i % 4) * 20}%`,
+              animationDelay: `${i * 0.4}s`,
+              animationDuration: `${4 + i * 0.3}s`,
+            }}
+          />
+        ))}
+      </div>
+
+      <div className="glass-bezel p-6 md:p-8 mb-6 animate-bounce-in animate-pulse-glow relative z-10">
+        <div className="lcd-panel px-8 md:px-16 py-6 md:py-10">
+          <h1 className="text-4xl md:text-6xl font-black tracking-tight text-lcd-ink">
             VOILA
           </h1>
+          <div className="mt-2 text-sm font-mono text-lcd-ink/80">
+            AI AGENT TESTING PLATFORM
+          </div>
         </div>
       </div>
 
-      <h2 className="text-xl md:text-2xl font-medium text-foreground mb-3 text-center">
+      <h2 className="text-xl md:text-2xl font-semibold text-foreground mb-3 text-center animate-slide-up stagger-2 relative z-10">
         Test Your Voice AI Before Your Customers Do
       </h2>
 
-      <p className="text-xs md:text-sm text-muted-foreground mb-6 text-center max-w-lg">
-        Automated Turkish-language voice testing powered by Freya AI and fal.ai.
-        Sub-second latency, LLM-as-Judge evaluation, comprehensive telemetry.
-      </p>
-
-      {/* Key Stats */}
-      <div className="flex gap-6 mb-6">
+      <div className="flex gap-6 mb-6 relative z-10">
         {[
           { value: "<1s", label: "Response" },
           { value: "<2%", label: "Overlap" },
           { value: "95%", label: "Accuracy" },
-        ].map((stat) => (
-          <div key={stat.label} className="text-center">
-            <div className="text-xl md:text-2xl font-bold text-led-active">{stat.value}</div>
-            <div className="text-[10px] text-muted-foreground">{stat.label}</div>
+        ].map((s, i) => (
+          <div key={s.label} className={`text-center animate-bounce-in stagger-${i + 3}`}>
+            <div className="text-xl md:text-2xl font-bold text-led-active">{s.value}</div>
+            <div className="text-[10px] text-muted-foreground">{s.label}</div>
           </div>
         ))}
       </div>
 
-      {/* CTA Button */}
-      <div className="hw-btn-wrap mb-6">
-        <button className="hw-btn text-sm md:text-base px-6 py-3">
+      <div className="hw-btn-wrap mb-6 animate-scale-in stagger-5 relative z-10">
+        <a href="https://voila-nextjs.fly.dev" target="_blank" rel="noopener noreferrer" className="hw-btn text-sm md:text-base px-6 py-3 hover-lift animate-pulse-glow inline-flex items-center gap-2">
           <span className="led led-active led-pulse" />
           Try Voila Today
-        </button>
+        </a>
       </div>
 
-      {/* Contact */}
-      <div className="text-xs text-muted-foreground text-center">
-        [contact@voila.ai] • [github.com/voila]
-        <div className="mt-2 flex items-center justify-center gap-2">
-          {["Freya AI", "fal.ai"].map((s) => (
-            <span key={s} className="lcd-badge text-[10px]">
-              <span className="led led-teal" />
-              {s}
-            </span>
-          ))}
-        </div>
+      <div className="flex flex-wrap justify-center gap-2 relative z-10">
+        {["Freya AI", "fal.ai", "LiveKit"].map((s, i) => (
+          <span key={s} className={`lcd-badge text-[10px] animate-slide-up stagger-${i + 4}`}>
+            <span className="led led-teal" />
+            {s}
+          </span>
+        ))}
+      </div>
+
+      <div className="mt-4 text-xs text-muted-foreground animate-slide-up stagger-6 relative z-10">
+        Voice AI Hackathon 2025 • Komünite Space, Vadistanbul
       </div>
     </div>,
   ];
 
   return (
     <div
-      ref={containerRef}
       className="h-screen w-screen overflow-hidden bg-background"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      {/* Inject animation styles */}
+      <style dangerouslySetInnerHTML={{ __html: animationStyles }} />
       {/* Progress Bar */}
       <div className="fixed top-0 left-0 right-0 h-1 bg-surface-1 z-50">
         <div
@@ -976,7 +1050,7 @@ export default function PitchPage() {
       </div>
 
       {/* Navigation Dots */}
-      <nav className="fixed right-3 top-1/2 -translate-y-1/2 z-50 flex flex-col gap-1.5 hidden md:flex">
+      <nav className="fixed right-3 top-1/2 -translate-y-1/2 z-50 hidden md:flex flex-col gap-1.5">
         {slides.map((_, i) => (
           <button
             key={i}
