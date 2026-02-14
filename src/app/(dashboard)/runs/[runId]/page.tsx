@@ -70,6 +70,7 @@ export default async function RunDetailPage({
         />
       ) : (isPending || isRunning) && voiceSessions.length > 0 ? (
         <RunSessionsOverview
+          testRunId={runId}
           sessions={voiceSessions.map((s) => {
             const scenario = runScenarios.find((sc) => sc.id === s.scenarioId);
             return {

@@ -10,12 +10,23 @@ import {
   ArrowRight,
   AlertCircle,
   Square,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassCard } from "@/components/hardware/glass-card";
 import { LedIndicator } from "@/components/hardware/led-indicator";
 import { cn } from "@/lib/utils";
 import type { LedStatus } from "@/lib/utils";
+
+const EVALUATING_MESSAGES = [
+  "Running LLM evaluation...",
+  "Analyzing conversation quality...",
+  "Scoring agent responses...",
+  "Calculating metrics...",
+  "Processing voice features...",
+  "Computing Voila Score...",
+  "Almost there...",
+];
 
 interface Turn {
   role: "caller" | "agent";
@@ -37,6 +48,7 @@ interface SessionData {
 
 interface RunSessionsOverviewProps {
   sessions: SessionData[];
+  testRunId: string;
 }
 
 const sessionStatusToLed: Record<SessionStatus, LedStatus> = {
@@ -284,6 +296,7 @@ function SessionCard({
 
 export function RunSessionsOverview({
   sessions,
+  testRunId,
 }: RunSessionsOverviewProps) {
   const router = useRouter();
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>(
@@ -295,6 +308,9 @@ export function RunSessionsOverview({
       return map;
     }
   );
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [evalMessageIndex, setEvalMessageIndex] = useState(0);
+  const [runStatus, setRunStatus] = useState<string | null>(null);
 
   const handleStatusChange = useCallback(
     (sessionId: string, newStatus: SessionStatus) => {
@@ -307,7 +323,49 @@ export function RunSessionsOverview({
     (s) => s === "pending" || s === "connecting" || s === "active"
   ).length;
 
-  const allDone = runningCount === 0;
+  const sessionsAllEnded = runningCount === 0;
+
+  // Poll for run status when all sessions ended
+  useEffect(() => {
+    if (!sessionsAllEnded || runStatus === "completed") return;
+
+    setIsEvaluating(true);
+
+    const pollRunStatus = async () => {
+      try {
+        const res = await fetch(`/api/runs/${testRunId}/status`);
+        if (res.ok) {
+          const data = await res.json();
+          setRunStatus(data.status);
+          if (data.status === "completed" || data.status === "failed") {
+            setIsEvaluating(false);
+            router.refresh();
+          }
+        }
+      } catch {
+        // ignore polling errors
+      }
+    };
+
+    // Poll every 2 seconds
+    const interval = setInterval(pollRunStatus, 2000);
+    pollRunStatus(); // Initial check
+
+    return () => clearInterval(interval);
+  }, [sessionsAllEnded, testRunId, runStatus, router]);
+
+  // Rotate evaluation messages
+  useEffect(() => {
+    if (!isEvaluating) return;
+
+    const interval = setInterval(() => {
+      setEvalMessageIndex((prev) => (prev + 1) % EVALUATING_MESSAGES.length);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [isEvaluating]);
+
+  const allDone = sessionsAllEnded && runStatus === "completed";
 
   return (
     <div className="space-y-4">
@@ -335,6 +393,16 @@ export function RunSessionsOverview({
             <>
               See Results
               <ArrowRight className="ml-2 h-4 w-4" />
+            </>
+          ) : isEvaluating ? (
+            <>
+              <Sparkles className="mr-2 h-4 w-4 animate-pulse text-amber-400" />
+              <span
+                key={evalMessageIndex}
+                className="animate-in fade-in duration-500"
+              >
+                {EVALUATING_MESSAGES[evalMessageIndex]}
+              </span>
             </>
           ) : (
             <>
