@@ -5,7 +5,7 @@ import {
 } from "@/components/ui/card";
 import { ConversationTable } from "@/components/runs/conversation-table";
 import { RunPendingOverview } from "@/components/runs/run-pending-overview";
-import { VoiceRunContent } from "@/components/voice/voice-run-content";
+import { RunSessionsOverview } from "@/components/voice/run-sessions-overview";
 import { LcdPanel } from "@/components/hardware/lcd-panel";
 import { LedIndicator } from "@/components/hardware/led-indicator";
 import { GlassCard } from "@/components/hardware/glass-card";
@@ -68,6 +68,26 @@ export default async function RunDetailPage({
           agent={{ name: run.agent?.name ?? "Unknown", model: run.agent?.model ?? "Unknown" }}
           scenarios={runScenarios.map((s) => ({ id: s.id, name: s.name }))}
         />
+      ) : (isPending || isRunning) && voiceSessions.length > 0 ? (
+        <RunSessionsOverview
+          testRunId={runId}
+          sessions={voiceSessions.map((s) => {
+            const scenario = runScenarios.find((sc) => sc.id === s.scenarioId);
+            return {
+              id: s.id,
+              scenarioId: s.scenarioId,
+              scenarioName: scenario?.name ?? "Unknown Scenario",
+              status: s.status as "pending" | "connecting" | "active" | "ended" | "failed",
+              turnCount: s.turnCount,
+              liveTranscript: (s.liveTranscript as Array<{
+                role: "caller" | "agent";
+                content: string;
+                timestamp: string;
+              }>) || [],
+              errorMessage: s.errorMessage,
+            };
+          })}
+        />
       ) : (
         <>
           <div className="grid gap-4 grid-cols-3">
@@ -92,35 +112,6 @@ export default async function RunDetailPage({
               </div>
             </GlassCard>
           </div>
-
-          {(isPending || isRunning) && (
-            <VoiceRunContent
-              testRunId={runId}
-              agentId={run.agentId}
-              scenarios={runScenarios.map((s) => ({ id: s.id, name: s.name }))}
-              sessions={voiceSessions.map((s) => ({
-                id: s.id,
-                scenarioId: s.scenarioId,
-                roomName: s.roomName,
-                status: s.status as "pending" | "connecting" | "active" | "ended" | "failed",
-                agentConnectionUrl: s.agentConnectionUrl,
-                agentToken: s.agentToken,
-                turnCount: s.turnCount,
-                liveTranscript: (s.liveTranscript as Array<{
-                  role: "caller" | "agent";
-                  content: string;
-                  timestamp: string;
-                }>) || [],
-                conversationId: s.conversationId,
-                errorMessage: s.errorMessage,
-                dispatchedAgentName: s.dispatchedAgentName,
-                dispatchId: s.dispatchId,
-                dispatchError: s.dispatchError,
-                callerAgentSpawned: s.callerAgentSpawned,
-                callerAgentError: s.callerAgentError,
-              }))}
-            />
-          )}
         </>
       )}
 
