@@ -32,6 +32,46 @@ async function run() {
   `);
   console.log("[migrate] voice_telemetry table: OK");
 
+  // 1b. Create agent_versions table
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS agent_versions (
+      id TEXT PRIMARY KEY,
+      agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      system_prompt TEXT NOT NULL,
+      model TEXT NOT NULL,
+      tools_config TEXT,
+      temperature REAL,
+      pass_threshold REAL,
+      change_note TEXT,
+      created_at INTEGER NOT NULL
+    )
+  `);
+  await client.execute(`CREATE INDEX IF NOT EXISTS agent_versions_agent_id_idx ON agent_versions(agent_id)`);
+  await client.execute(`CREATE INDEX IF NOT EXISTS agent_versions_agent_id_version_idx ON agent_versions(agent_id, version)`);
+  console.log("[migrate] agent_versions table: OK");
+
+  // 1c. Add agent_version_id column to test_runs if missing
+  try {
+    await client.execute(`ALTER TABLE test_runs ADD COLUMN agent_version_id TEXT REFERENCES agent_versions(id) ON DELETE SET NULL`);
+    console.log("[migrate] Added agent_version_id to test_runs");
+  } catch (e) {
+    // Column already exists — ignore
+    if (!e.message.includes("duplicate column")) {
+      console.log("[migrate] agent_version_id column already exists or skipped:", e.message);
+    }
+  }
+
+  // 1d. Add agent_id column to scenarios if missing
+  try {
+    await client.execute(`ALTER TABLE scenarios ADD COLUMN agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE`);
+    console.log("[migrate] Added agent_id to scenarios");
+  } catch (e) {
+    console.log("[migrate] scenarios.agent_id already exists or skipped:", e.message);
+  }
+
   // 2. Seed default metrics if empty
   const countResult = await client.execute("SELECT COUNT(*) as count FROM metrics");
   const count = countResult.rows[0]?.count ?? 0;
