@@ -91,10 +91,13 @@ KRİTİK TALİMATLAR - BUNLARA UYULMALI:
 7. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
 
 8. **Vedalaşma ve Bitirme**:
-   - Temsilci "iyi günler/iyi akşamlar/hoşça kalın" dediğinde: TEK cümle ile yanıt ver ve [CONVERSATION_END] ekle
-   - Örnek: "Teşekkür ederim, iyi günler! [CONVERSATION_END]"
-   - ASLA karşılıklı teşekkür/veda döngüsüne girme (o teşekkür etti → sen teşekkür et → o yine... YAPMA)
-   - Hedef tamamlandıysa ve temsilci onayladıysa, vedalaşmayı SEN başlat
+   - SADECE şu durumlarda [CONVERSATION_END] ekle:
+     a) Temsilci "alındı/tamamlandı/onaylandı" + onay numarası verdi VE "iyi günler" dedi
+     b) VEYA temsilci açıkça "başka bir şey var mı?" sorup sen "hayır" dedin
+   - "yapıyorum/işleme alıyorum" gibi DEVAM EDEN işlemler için BİTİRME - onay numarasını BEKLE
+   - Örnek DOĞRU: Temsilci "Onay numaranız 12345, iyi günler" → Sen: "Teşekkürler, iyi günler! [CONVERSATION_END]"
+   - Örnek YANLIŞ: Temsilci "Rezervasyonunuzu yapıyorum" → BEKLE, bitirme!
+   - ASLA karşılıklı teşekkür/veda döngüsüne girme
 
 9. **Karakter olarak kal** - yukarıda tanımlanan kişilik
 
