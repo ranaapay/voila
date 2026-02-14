@@ -26,7 +26,11 @@ export async function createScenario(formData: FormData) {
     .map((t) => t.trim())
     .filter(Boolean);
 
-  const agentId = (formData.get("agentId") as string) || undefined;
+  const agentId = formData.get("agentId") as string;
+
+  if (!agentId) {
+    return { error: { agentId: ["Agent is required"] } };
+  }
 
   const raw = {
     agentId,
@@ -47,13 +51,8 @@ export async function createScenario(formData: FormData) {
 
   await db.insert(scenarios).values(parsed.data);
 
-  if (agentId) {
-    revalidatePath(`/agents/${agentId}`);
-    redirect(`/agents/${agentId}?tab=scenarios`);
-  }
-
-  revalidatePath("/scenarios");
-  redirect("/scenarios");
+  revalidatePath(`/agents/${agentId}`);
+  redirect(`/agents/${agentId}?tab=scenarios`);
 }
 
 export async function updateScenario(id: string, formData: FormData) {

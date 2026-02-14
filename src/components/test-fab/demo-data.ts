@@ -168,6 +168,7 @@ Yapman gerekenler:
 export const demoScenarios = [
   {
     id: IDS.scenPizzaSimple,
+    agentId: IDS.agentPizza,
     name: "Basit pepperoni siparişi",
     description: "Müşteri teslimat için pepperoni pizza sipariş etmek istiyor.",
     personaDescription:
@@ -183,6 +184,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenPizzaComplaint,
+    agentId: IDS.agentPizza,
     name: "Yanlış sipariş şikayeti",
     description:
       "Müşteri yanlış pizza geldiği için şikayet ediyor ve değişim istiyor.",
@@ -199,6 +201,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenTechPassword,
+    agentId: IDS.agentTech,
     name: "Şifre sıfırlama talebi",
     description: "Çalışan hesabına giremediği için arıyor.",
     personaDescription:
@@ -214,6 +217,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenTechInstall,
+    agentId: IDS.agentTech,
     name: "Yazılım kurulum yardımı",
     description: "Çalışan yeni laptopuna şirket VPN istemcisini kurmak için yardım istiyor.",
     personaDescription:
@@ -230,6 +234,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenTravelFlight,
+    agentId: IDS.agentTravel,
     name: "Uçuş rezervasyonu sorgusu",
     description: "Müşteri İstanbul'dan Tokyo'ya gidiş-dönüş uçuş rezervasyonu yapmak istiyor.",
     personaDescription:
@@ -246,6 +251,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenTravelHotel,
+    agentId: IDS.agentTravel,
     name: "Otel rezervasyonu değişikliği",
     description: "Müşteri mevcut otel rezervasyonunu değiştirmek istiyor — farklı tarihler ve oda tipi.",
     personaDescription:
@@ -263,6 +269,7 @@ export const demoScenarios = [
   // LiveKit scenarios
   {
     id: IDS.scenLivekitOtel,
+    agentId: IDS.agentTravel,
     name: "Otel resepsiyon — check-in",
     description: "Misafir otel resepsiyonunu arayarak check-in yapmak istiyor.",
     personaDescription:
@@ -278,6 +285,7 @@ export const demoScenarios = [
   },
   {
     id: IDS.scenLivekitSikayet,
+    agentId: IDS.agentTravel,
     name: "Otel resepsiyon — gürültü şikayeti",
     description: "Misafir gece gürültü nedeniyle uyuyamadığını bildiriyor.",
     personaDescription:

@@ -1,16 +1,5 @@
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ScenarioSelector } from "@/components/runs/scenario-selector";
+import { CreateRunForm } from "@/components/runs/create-run-form";
 import { getAgents, getScenariosForAgent } from "../../agents/actions";
-import { getScenarios } from "../../scenarios/actions";
 import { createTestRun } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +12,10 @@ export default async function NewRunPage({
   const { agentId: preselectedAgentId } = await searchParams;
   const agents = await getAgents();
 
-  // If an agent is pre-selected, fetch only that agent's scenarios; otherwise fetch all
-  const scenarios = preselectedAgentId
+  // If an agent is pre-selected, fetch that agent's scenarios for initial render
+  const initialScenarios = preselectedAgentId
     ? await getScenariosForAgent(preselectedAgentId)
-    : await getScenarios();
+    : [];
 
   return (
     <div className="max-w-2xl">
@@ -38,60 +27,12 @@ export default async function NewRunPage({
       </p>
 
       <div className="glass-bezel">
-        <form action={createTestRun} className="space-y-6">
-          <div className="space-y-2">
-            <Label htmlFor="name">Run Name</Label>
-            <Input
-              id="name"
-              name="name"
-              placeholder="e.g., Customer Support Agent - v1 baseline"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="agentId">Agent</Label>
-            {agents.length === 0 ? (
-              <p className="text-sm text-[#555]">
-                No agents found. Create an agent first.
-              </p>
-            ) : (
-              <Select name="agentId" required defaultValue={preselectedAgentId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select an agent" />
-                </SelectTrigger>
-                <SelectContent>
-                  {agents.map((agent) => (
-                    <SelectItem key={agent.id} value={agent.id}>
-                      {agent.name} ({agent.model})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label>Scenarios</Label>
-            {scenarios.length === 0 ? (
-              <p className="text-sm text-[#555]">
-                No scenarios found. Create scenarios first.
-              </p>
-            ) : (
-              <ScenarioSelector scenarios={scenarios} />
-            )}
-          </div>
-
-          <input type="hidden" name="mode" value="voice" />
-
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={agents.length === 0 || scenarios.length === 0}
-          >
-            Create Test Run
-          </Button>
-        </form>
+        <CreateRunForm
+          agents={agents}
+          preselectedAgentId={preselectedAgentId}
+          initialScenarios={initialScenarios}
+          createAction={createTestRun}
+        />
       </div>
     </div>
   );
