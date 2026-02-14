@@ -9,7 +9,7 @@ export default async function ConversationsPage({
   const params = await searchParams;
 
   const filters = {
-    source: (params.source as "all" | "import") ?? "all",
+    source: (params.source as "all" | "upload" | "import" | "livekit") ?? "all",
     passFail: (params.passFail as "all" | "pass" | "fail") ?? "all",
     scoreMin: params.scoreMin ? parseFloat(params.scoreMin) : undefined,
     scoreMax: params.scoreMax ? parseFloat(params.scoreMax) : undefined,
@@ -25,7 +25,7 @@ export default async function ConversationsPage({
         <div>
           <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Conversations</h1>
           <p className="mt-2 text-[#666]">
-            Imported conversations with evaluation results.
+            Uploaded, imported, and voice test conversations with evaluation results.
           </p>
         </div>
       </div>
@@ -34,7 +34,7 @@ export default async function ConversationsPage({
         <div className="mt-12 glass-bezel text-center py-12">
           <p className="text-[15px] font-medium text-[#A0A0A0]">No conversations yet</p>
           <p className="mt-1 text-sm text-[#666]">
-            Import conversations via the API to get started.
+            Upload audio files, import via API, or run voice tests to get started.
           </p>
         </div>
       ) : (

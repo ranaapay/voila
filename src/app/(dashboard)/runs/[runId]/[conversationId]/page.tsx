@@ -1,12 +1,21 @@
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { conversations } from "@/db/schema";
+import { conversations, voiceTelemetry, livekitSessions } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TranscriptViewer } from "@/components/conversations/transcript-viewer";
 import { ScorePanel } from "@/components/conversations/score-panel";
+import { AudioFeaturesPanel } from "@/components/audio/audio-features-panel";
+import { InterruptionMetricsPanel } from "@/components/audio/interruption-metrics-panel";
+import { VoilaScoreBadge } from "@/components/score/voila-score-badge";
+import { DimensionBars } from "@/components/score/dimension-bars";
+import { LatencyCard } from "@/components/telemetry/latency-card";
+import { TimelineVisualization } from "@/components/telemetry/timeline-visualization";
 import Link from "next/link";
+import type { AudioFeatures } from "@/lib/audio/features";
+import type { VoilaScoreResult } from "@/lib/evaluation/voila-score";
+import type { TurnTelemetry, SessionTelemetry } from "@/db/schema/voice-telemetry";
 
 async function getConversation(conversationId: string) {
   return db.query.conversations.findFirst({
@@ -14,6 +23,7 @@ async function getConversation(conversationId: string) {
     with: {
       scenario: true,
       agent: true,
+      audioUpload: true,
       evaluations: {
         with: {
           scores: true,
@@ -42,7 +52,54 @@ export default async function RunConversationDetailPage({
     timestamp?: string;
   }>;
 
+  // Fetch metrics to get category for score grouping
+  const allMetrics = await db.query.metrics.findMany();
+  const metricCategoryMap = new Map(
+    allMetrics.map((m) => [m.name, m.category as "content" | "voice"])
+  );
+
+  const scoredWithCategory = (evaluation?.scores ?? []).map((s) => ({
+    ...s,
+    category: metricCategoryMap.get(s.metricName) ?? ("content" as const),
+  }));
+
+  const audioFeatures = conversation.audioFeatures as AudioFeatures | null;
+  const audioUpload = conversation.audioUpload;
   const agent = conversation.agent;
+
+  // Get Turn-Taking Quality score if available
+  const turnTakingScore = evaluation?.scores.find(
+    (s) => s.metricName === "Turn-Taking Quality"
+  )?.score;
+
+  // Fetch voice telemetry and egress info for livekit conversations
+  let telemetryData: {
+    turnTelemetry: TurnTelemetry[];
+    sessionTelemetry: SessionTelemetry | null;
+    voilaScore: VoilaScoreResult | null;
+  } | null = null;
+  let egressAudioUrl: string | null = null;
+
+  if (conversation.source === "livekit" && conversation.livekitSessionId) {
+    const [telemetry, livekitSession] = await Promise.all([
+      db.query.voiceTelemetry.findFirst({
+        where: eq(voiceTelemetry.sessionId, conversation.livekitSessionId),
+      }),
+      db.query.livekitSessions.findFirst({
+        where: eq(livekitSessions.id, conversation.livekitSessionId),
+      }),
+    ]);
+    if (telemetry) {
+      telemetryData = {
+        turnTelemetry: telemetry.turnTelemetry ?? [],
+        sessionTelemetry: telemetry.sessionTelemetry,
+        voilaScore: telemetry.voilaScore,
+      };
+    }
+    if (livekitSession?.recordingUrl) {
+      egressAudioUrl = `/api/egress/${conversation.livekitSessionId}/audio`;
+    }
+  }
 
   const title = conversation.scenario?.name ?? (agent?.name ?? "Conversation");
   const formattedDate = new Intl.DateTimeFormat("en-US", {
@@ -66,7 +123,7 @@ export default async function RunConversationDetailPage({
         </h1>
         <div className="mt-2 flex items-center gap-3">
           <Badge variant="outline">
-            {conversation.source === "import" ? "API Import" : "Simulation"}
+            {conversation.source === "import" ? "API Import" : conversation.source === "upload" ? "Audio Upload" : conversation.source === "livekit" ? "LiveKit Voice" : "Simulation"}
           </Badge>
           <Badge
             variant={
@@ -93,6 +150,79 @@ export default async function RunConversationDetailPage({
         </div>
       </div>
 
+      {audioUpload && (
+        <Card>
+          <CardContent className="p-4">
+            <audio
+              controls
+              className="w-full"
+              src={`/api/audio/${audioUpload.id}/file`}
+            >
+              Your browser does not support the audio element.
+            </audio>
+          </CardContent>
+        </Card>
+      )}
+
+      {egressAudioUrl && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Session Recording</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <audio
+              controls
+              className="w-full"
+              src={egressAudioUrl}
+            >
+              Your browser does not support the audio element.
+            </audio>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Interruption Metrics - Show prominently when available */}
+      {audioFeatures && audioFeatures.totalInterruptions > 0 && (
+        <InterruptionMetricsPanel
+          audioFeatures={audioFeatures}
+          turnTakingScore={turnTakingScore}
+        />
+      )}
+
+      {/* Voila Score Section - Only for LiveKit conversations with telemetry */}
+      {telemetryData?.voilaScore && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Voila Score</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <VoilaScoreBadge
+                score={telemetryData.voilaScore.overall}
+                grade={telemetryData.voilaScore.grade}
+              />
+              <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
+            </div>
+
+            {telemetryData.sessionTelemetry && (
+              <LatencyCard
+                avgMs={telemetryData.sessionTelemetry.avgResponseMs}
+                p50Ms={telemetryData.sessionTelemetry.p50ResponseMs}
+                p95Ms={telemetryData.sessionTelemetry.p95ResponseMs}
+                maxMs={telemetryData.sessionTelemetry.maxResponseMs}
+              />
+            )}
+
+            {telemetryData.turnTelemetry.length > 0 && telemetryData.sessionTelemetry && (
+              <TimelineVisualization
+                turns={telemetryData.turnTelemetry}
+                totalDurationMs={telemetryData.sessionTelemetry.totalDurationMs}
+              />
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <Card>
@@ -116,7 +246,7 @@ export default async function RunConversationDetailPage({
             <ScorePanel
               overallScore={evaluation.overallScore}
               passFail={evaluation.passFail}
-              scores={evaluation?.scores ?? []}
+              scores={scoredWithCategory}
             />
           ) : (
             <Card>
@@ -129,6 +259,10 @@ export default async function RunConversationDetailPage({
                 </p>
               </CardContent>
             </Card>
+          )}
+
+          {audioFeatures && (
+            <AudioFeaturesPanel audioFeatures={audioFeatures} />
           )}
         </div>
       </div>

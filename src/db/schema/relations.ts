@@ -7,12 +7,16 @@ import { testRunScenarios } from "./test-run-scenarios";
 import { conversations } from "./conversations";
 import { evaluations } from "./evaluations";
 import { evaluationScores } from "./evaluation-scores";
+import { audioUploads } from "./audio-uploads";
+import { livekitSessions } from "./livekit-sessions";
+import { voiceTelemetry } from "./voice-telemetry";
 
 export const agentsRelations = relations(agents, ({ many }) => ({
   testRuns: many(testRuns),
   conversations: many(conversations),
   scenarios: many(scenarios),
   versions: many(agentVersions),
+  livekitSessions: many(livekitSessions),
 }));
 
 export const agentVersionsRelations = relations(agentVersions, ({ one, many }) => ({
@@ -30,6 +34,7 @@ export const scenariosRelations = relations(scenarios, ({ one, many }) => ({
   }),
   testRunScenarios: many(testRunScenarios),
   conversations: many(conversations),
+  livekitSessions: many(livekitSessions),
 }));
 
 export const testRunsRelations = relations(testRuns, ({ one, many }) => ({
@@ -44,6 +49,7 @@ export const testRunsRelations = relations(testRuns, ({ one, many }) => ({
   testRunScenarios: many(testRunScenarios),
   conversations: many(conversations),
   evaluations: many(evaluations),
+  livekitSessions: many(livekitSessions),
 }));
 
 export const testRunScenariosRelations = relations(
@@ -71,9 +77,17 @@ export const conversationsRelations = relations(
       fields: [conversations.scenarioId],
       references: [scenarios.id],
     }),
+    audioUpload: one(audioUploads, {
+      fields: [conversations.audioUploadId],
+      references: [audioUploads.id],
+    }),
     agent: one(agents, {
       fields: [conversations.agentId],
       references: [agents.id],
+    }),
+    livekitSession: one(livekitSessions, {
+      fields: [conversations.livekitSessionId],
+      references: [livekitSessions.id],
     }),
     evaluations: many(evaluations),
   })
@@ -100,6 +114,43 @@ export const evaluationScoresRelations = relations(
     evaluation: one(evaluations, {
       fields: [evaluationScores.evaluationId],
       references: [evaluations.id],
+    }),
+  })
+);
+
+export const audioUploadsRelations = relations(audioUploads, ({ many }) => ({
+  conversations: many(conversations),
+}));
+
+export const livekitSessionsRelations = relations(
+  livekitSessions,
+  ({ one }) => ({
+    testRun: one(testRuns, {
+      fields: [livekitSessions.testRunId],
+      references: [testRuns.id],
+    }),
+    scenario: one(scenarios, {
+      fields: [livekitSessions.scenarioId],
+      references: [scenarios.id],
+    }),
+    agent: one(agents, {
+      fields: [livekitSessions.agentId],
+      references: [agents.id],
+    }),
+    conversation: one(conversations, {
+      fields: [livekitSessions.conversationId],
+      references: [conversations.id],
+    }),
+    voiceTelemetry: one(voiceTelemetry),
+  })
+);
+
+export const voiceTelemetryRelations = relations(
+  voiceTelemetry,
+  ({ one }) => ({
+    session: one(livekitSessions, {
+      fields: [voiceTelemetry.sessionId],
+      references: [livekitSessions.id],
     }),
   })
 );

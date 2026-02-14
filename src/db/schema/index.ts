@@ -8,6 +8,16 @@ export type { TranscriptTurn } from "./conversations";
 export { evaluations } from "./evaluations";
 export { evaluationScores } from "./evaluation-scores";
 export { metrics } from "./metrics";
+export { audioUploads } from "./audio-uploads";
+export type {
+  DeepgramResult,
+  InsertAudioUpload,
+  SelectAudioUpload,
+} from "./audio-uploads";
+export { livekitSessions } from "./livekit-sessions";
+export type { LiveTranscriptTurn } from "./livekit-sessions";
+export { voiceTelemetry } from "./voice-telemetry";
+export type { TurnTelemetry, SessionTelemetry } from "./voice-telemetry";
 
 export {
   agentsRelations,
@@ -18,4 +28,7 @@ export {
   conversationsRelations,
   evaluationsRelations,
   evaluationScoresRelations,
+  audioUploadsRelations,
+  livekitSessionsRelations,
+  voiceTelemetryRelations,
 } from "./relations";

@@ -11,6 +11,10 @@ export const testRuns = sqliteTable("test_runs", {
     .notNull()
     .references(() => agents.id, { onDelete: "cascade" }),
   agentVersionId: text("agent_version_id").references(() => agentVersions.id, { onDelete: "set null" }),
+  mode: text("mode", { enum: ["simulation", "voice"] })
+    .notNull()
+    .default("simulation"),
+  livekitAgentName: text("livekit_agent_name"),
   status: text("status", {
     enum: ["pending", "running", "completed", "failed"],
   })

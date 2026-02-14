@@ -17,7 +17,7 @@ export interface FilterState {
   scoreMin: string;
   scoreMax: string;
   scenario: string;
-  source: "all" | "import";
+  source: "all" | "upload" | "import" | "livekit";
 }
 
 interface ConversationFiltersProps {
@@ -117,7 +117,9 @@ export function ConversationFilters({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All sources</SelectItem>
+            <SelectItem value="upload">Uploaded</SelectItem>
             <SelectItem value="import">Imported</SelectItem>
+            <SelectItem value="livekit">Voice Test</SelectItem>
           </SelectContent>
         </Select>
       )}

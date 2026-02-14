@@ -74,6 +74,9 @@ export async function createTestRun(formData: FormData) {
   const name = formData.get("name") as string;
   const agentId = formData.get("agentId") as string;
   const scenarioIds = formData.getAll("scenarioIds") as string[];
+  const mode = (formData.get("mode") as string) || "simulation";
+  // livekitAgentName is optional now - both agents run locally
+  const livekitAgentName = (formData.get("livekitAgentName") as string) || "local-agents";
 
   if (!name || !agentId || scenarioIds.length === 0) {
     redirect("/runs/new?error=Name%2C+agent%2C+and+at+least+one+scenario+are+required");
@@ -93,6 +96,8 @@ export async function createTestRun(formData: FormData) {
       name,
       agentId,
       agentVersionId: latestVersion?.id ?? null,
+      mode: mode as "simulation" | "voice",
+      livekitAgentName: mode === "voice" ? livekitAgentName : undefined,
       status: "pending",
       totalConversations: scenarioIds.length,
     })
