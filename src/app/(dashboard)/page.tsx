@@ -12,6 +12,7 @@ import { LcdStrip } from "@/components/hardware/lcd-strip";
 import { LedIndicator } from "@/components/hardware/led-indicator";
 import { RackModule, RackModuleHeader, RackModuleFooter } from "@/components/hardware/rack-module";
 import { HardwareButton } from "@/components/hardware/hardware-button";
+import { Button } from "@/components/ui/button";
 import { SectionHeading } from "@/components/hardware/section-heading";
 
 async function getDashboardData() {
@@ -102,11 +103,27 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Dashboard</h1>
-        <p className="mt-2 text-[#666]">
-          Overview of your agent testing activity.
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">Dashboard</h1>
+          <p className="mt-2 text-[#666]">
+            Overview of your agent testing activity.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild>
+            <Link href="/agents/new">
+              <Plus className="h-4 w-4" />
+              New Agent
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href="/runs/new">
+              <Plus className="h-4 w-4" />
+              Run Test
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -151,28 +168,6 @@ export default async function DashboardPage() {
           </div>
         </GlassCard>
       </div>
-
-      {/* Quick Actions */}
-      {data.agentCount === 0 ? (
-        <div className="glass-bezel text-center py-8">
-          <p className="text-[#A0A0A0] mb-4">Get started by creating your first agent</p>
-          <HardwareButton href="/agents/new">
-            <Plus className="h-4 w-4" />
-            New Agent
-          </HardwareButton>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-3">
-          <HardwareButton href="/agents/new">
-            <Plus className="h-4 w-4" />
-            New Agent
-          </HardwareButton>
-          <HardwareButton href="/runs/new">
-            <Plus className="h-4 w-4" />
-            Run Test
-          </HardwareButton>
-        </div>
-      )}
 
       {/* Recent Runs */}
       <div>
