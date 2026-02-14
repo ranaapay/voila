@@ -184,7 +184,7 @@ export default async function DashboardPage() {
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
             {data.recentRuns.map((run) => (
               <Link key={run.id} href={`/runs/${run.id}`}>
                 <RackModule className="cursor-pointer">

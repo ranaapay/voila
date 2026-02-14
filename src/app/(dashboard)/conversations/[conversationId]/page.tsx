@@ -121,8 +121,7 @@ export default async function ConversationDetailPage({
                 status={conversation.status === "completed" ? "completed" : conversation.status === "running" ? "running" : conversation.status === "failed" ? "failed" : "pending"}
                 label={conversation.status}
               />
-              <span className="lcd-badge">{sourceLabel}</span>
-              <span className="text-[11px] text-[#666] font-mono tabular-nums">
+<span className="text-[11px] text-[#666] font-mono tabular-nums">
                 {conversation.turnCount} turns
               </span>
               <span className="text-[11px] text-[#555] font-mono">
@@ -158,7 +157,10 @@ export default async function ConversationDetailPage({
       {/* Voila Score Dimensions (LiveKit only) */}
       {telemetryData?.voilaScore && (
         <div className="glass-bezel">
-          <SectionHeading className="!mb-6">Dimensions</SectionHeading>
+          <div className="flex items-center justify-between !mb-6">
+            <SectionHeading className="!mb-0">Voila Score</SectionHeading>
+            <span className="lcd-badge">{sourceLabel}</span>
+          </div>
           <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
         </div>
       )}

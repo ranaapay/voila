@@ -8,7 +8,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScenarioSelector } from "@/components/runs/scenario-selector";
 import { getAgents, getScenariosForAgent } from "../../agents/actions";
 import { getScenarios } from "../../scenarios/actions";
@@ -38,67 +37,62 @@ export default async function NewRunPage({
         Test your agent with different scenarios and personas.
       </p>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>New Test Run</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form action={createTestRun} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="name">Run Name</Label>
-              <Input
-                id="name"
-                name="name"
-                placeholder="e.g., Customer Support Agent - v1 baseline"
-                required
-              />
-            </div>
+      <div className="glass-bezel">
+        <form action={createTestRun} className="space-y-6">
+          <div className="space-y-2">
+            <Label htmlFor="name">Run Name</Label>
+            <Input
+              id="name"
+              name="name"
+              placeholder="e.g., Customer Support Agent - v1 baseline"
+              required
+            />
+          </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="agentId">Agent (Test Persona)</Label>
-              {agents.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No agents found. Create an agent first.
-                </p>
-              ) : (
-                <Select name="agentId" required defaultValue={preselectedAgentId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select an agent" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {agents.map((agent) => (
-                      <SelectItem key={agent.id} value={agent.id}>
-                        {agent.name} ({agent.model})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="agentId">Agent</Label>
+            {agents.length === 0 ? (
+              <p className="text-sm text-[#555]">
+                No agents found. Create an agent first.
+              </p>
+            ) : (
+              <Select name="agentId" required defaultValue={preselectedAgentId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select an agent" />
+                </SelectTrigger>
+                <SelectContent>
+                  {agents.map((agent) => (
+                    <SelectItem key={agent.id} value={agent.id}>
+                      {agent.name} ({agent.model})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
 
-            <div className="space-y-2">
-              <Label>Scenarios</Label>
-              {scenarios.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No scenarios found. Create scenarios first.
-                </p>
-              ) : (
-                <ScenarioSelector scenarios={scenarios} />
-              )}
-            </div>
+          <div className="space-y-2">
+            <Label>Scenarios</Label>
+            {scenarios.length === 0 ? (
+              <p className="text-sm text-[#555]">
+                No scenarios found. Create scenarios first.
+              </p>
+            ) : (
+              <ScenarioSelector scenarios={scenarios} />
+            )}
+          </div>
 
-            <input type="hidden" name="mode" value="voice" />
+          <input type="hidden" name="mode" value="voice" />
 
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={agents.length === 0 || scenarios.length === 0}
-            >
-              Create Test Run
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={agents.length === 0 || scenarios.length === 0}
+          >
+            Create Test Run
+          </Button>
+        </form>
+      </div>
     </div>
   );
 }
