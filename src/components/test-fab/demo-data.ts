@@ -47,7 +47,14 @@ const IDS = {
   runTech2: uuid(),
   runTravel1: uuid(),
   runTravel2: uuid(),
-  // conversations (2 per run = 12)
+  // livekit run
+  runLivekit1: uuid(),
+  scenLivekitOtel: uuid(),
+  scenLivekitSikayet: uuid(),
+  // livekit sessions
+  lkSession1: uuid(),
+  lkSession2: uuid(),
+  // conversations (2 per run = 12 + 2 livekit = 14)
   convPizza1a: uuid(),
   convPizza1b: uuid(),
   convPizza2a: uuid(),
@@ -60,6 +67,8 @@ const IDS = {
   convTravel1b: uuid(),
   convTravel2a: uuid(),
   convTravel2b: uuid(),
+  convLivekit1a: uuid(),
+  convLivekit1b: uuid(),
   // evaluations (1 per conversation)
   evalPizza1a: uuid(),
   evalPizza1b: uuid(),
@@ -73,6 +82,8 @@ const IDS = {
   evalTravel1b: uuid(),
   evalTravel2a: uuid(),
   evalTravel2b: uuid(),
+  evalLivekit1a: uuid(),
+  evalLivekit1b: uuid(),
 };
 
 // ---------------------------------------------------------------------------
@@ -248,6 +259,37 @@ export const demoScenarios = [
     tags: ["seyahat", "otel", "değişiklik"],
     createdAt: daysAgo(8),
     updatedAt: daysAgo(8),
+  },
+  // LiveKit scenarios
+  {
+    id: IDS.scenLivekitOtel,
+    name: "Otel resepsiyon — check-in",
+    description: "Misafir otel resepsiyonunu arayarak check-in yapmak istiyor.",
+    personaDescription:
+      "Uzun bir yolculuktan sonra otele gelen yorgun ama kibar bir misafir. Check-in yapmak ve oda detaylarını öğrenmek istiyor.",
+    goal: "Otele check-in yap, oda numarasını ve kahvaltı saatlerini öğren.",
+    successCriteria:
+      "Temsilci rezervasyonu doğrular, oda numarasını verir, kahvaltı saatlerini bildirir ve iyi dileklerde bulunur.",
+    initialMessage: "Merhaba, rezervasyonum var, check-in yapmak istiyorum.",
+    maxTurns: 15,
+    tags: ["otel", "resepsiyon", "check-in"],
+    createdAt: daysAgo(1),
+    updatedAt: daysAgo(1),
+  },
+  {
+    id: IDS.scenLivekitSikayet,
+    name: "Otel resepsiyon — gürültü şikayeti",
+    description: "Misafir gece gürültü nedeniyle uyuyamadığını bildiriyor.",
+    personaDescription:
+      "Yan odadan gelen gürültü yüzünden uyuyamayan sinirli ama makul bir iş gezgini. Oda değişikliği veya çözüm bekliyor.",
+    goal: "Gürültü şikayetini bildirip oda değişikliği veya tazminat al.",
+    successCriteria:
+      "Temsilci özür diler, durumu anlar ve oda değişikliği ya da tazminat sunar.",
+    initialMessage: "İyi geceler, gürültüden hiç uyuyamadım. Yardımcı olabilir misiniz?",
+    maxTurns: 12,
+    tags: ["otel", "resepsiyon", "şikayet"],
+    createdAt: daysAgo(1),
+    updatedAt: daysAgo(1),
   },
 ];
 
@@ -526,6 +568,35 @@ const transcriptTravelHotel = [
     role: "agent" as const,
     content: "İyi yolculuklar Mehmet Bey! Güvenli seyahatler.",
   },
+];
+
+// LiveKit voice transcripts (with timestamps for telemetry)
+const transcriptLivekitCheckin = [
+  { role: "caller" as const, content: "Merhaba, rezervasyonum var, check-in yapmak istiyorum.", timestamp: "2026-02-13T18:00:01.200Z" },
+  { role: "agent" as const, content: "Hoş geldiniz efendim! Rezervasyon adınızı alabilir miyim?", timestamp: "2026-02-13T18:00:02.800Z" },
+  { role: "caller" as const, content: "Ahmet Yıldırım. İki gecelik rezervasyonum olması lazım.", timestamp: "2026-02-13T18:00:05.100Z" },
+  { role: "agent" as const, content: "Evet, Ahmet Bey, 13-15 Şubat için iki gecelik rezervasyonunuzu görüyorum. Deniz manzaralı deluxe oda.", timestamp: "2026-02-13T18:00:07.400Z" },
+  { role: "caller" as const, content: "Harika. Oda hazır mı?", timestamp: "2026-02-13T18:00:10.000Z" },
+  { role: "agent" as const, content: "Evet, odanız hazır. 507 numaralı oda, beşinci katta. Asansörden çıkınca sağa dönün.", timestamp: "2026-02-13T18:00:12.200Z" },
+  { role: "caller" as const, content: "Teşekkürler. Kahvaltı ne zaman?", timestamp: "2026-02-13T18:00:15.500Z" },
+  { role: "agent" as const, content: "Kahvaltı sabah 7'den 10'a kadar, birinci kattaki restoranda. Açık büfe servisimiz var.", timestamp: "2026-02-13T18:00:17.800Z" },
+  { role: "caller" as const, content: "Çok iyi. Wi-Fi şifresi var mı?", timestamp: "2026-02-13T18:00:20.100Z" },
+  { role: "agent" as const, content: "Wi-Fi otomatik bağlanıyor, oda numaranızı girmeniz yeterli. Şifre 507GUEST.", timestamp: "2026-02-13T18:00:22.500Z" },
+  { role: "caller" as const, content: "Tamam, her şey anlaşıldı. Teşekkürler.", timestamp: "2026-02-13T18:00:25.000Z" },
+  { role: "agent" as const, content: "Rica ederim Ahmet Bey! İyi akşamlar, ihtiyacınız olursa resepsiyonu arayabilirsiniz.", timestamp: "2026-02-13T18:00:27.200Z" },
+];
+
+const transcriptLivekitSikayet = [
+  { role: "caller" as const, content: "İyi geceler, gürültüden hiç uyuyamadım. Yardımcı olabilir misiniz?", timestamp: "2026-02-13T23:30:01.000Z" },
+  { role: "agent" as const, content: "Çok üzgünüm efendim. Ne tür bir gürültü var, anlayabilir miyim?", timestamp: "2026-02-13T23:30:03.200Z" },
+  { role: "caller" as const, content: "Yan odadan sürekli müzik sesi geliyor. Saat gece yarısını geçti ve hâlâ devam ediyor.", timestamp: "2026-02-13T23:30:06.500Z" },
+  { role: "agent" as const, content: "Anlıyorum, bu kabul edilemez bir durum. Hemen yan odayı uyaracağım. Ayrıca size farklı bir kat daha sessiz bir oda sunabilirim.", timestamp: "2026-02-13T23:30:09.100Z" },
+  { role: "caller" as const, content: "Oda değişikliği iyi olur. Yarın sabah önemli bir toplantım var.", timestamp: "2026-02-13T23:30:12.800Z" },
+  { role: "agent" as const, content: "Tabii ki. Yedinci katta 712 numaralı odamız müsait, köşe oda olduğu için çok sessiz. Eşyalarınızı taşımanız için bellboy göndereyim.", timestamp: "2026-02-13T23:30:15.400Z" },
+  { role: "caller" as const, content: "Olur, lütfen. Bir de bu rahatsızlık için bir şey yapılabilir mi?", timestamp: "2026-02-13T23:30:19.000Z" },
+  { role: "agent" as const, content: "Kesinlikle. Bu geceki konaklamanızı ücretsiz yapıyorum ve yarın sabah odanıza ücretsiz kahvaltı servisi gönderiyorum. Tekrar özür dilerim.", timestamp: "2026-02-13T23:30:22.500Z" },
+  { role: "caller" as const, content: "Bu çok nazik, teşekkür ederim. Bellboyu bekliyorum o zaman.", timestamp: "2026-02-13T23:30:26.000Z" },
+  { role: "agent" as const, content: "5 dakika içinde kapınızda olacak. Yeni odanızın kartını da bellboy getirecek. İyi geceler Ahmet Bey, rahat uyumanızı dilerim.", timestamp: "2026-02-13T23:30:29.200Z" },
 ];
 
 // Second-round transcripts (for runs with different scores)
@@ -1033,6 +1104,45 @@ const scoresTravel2b: ScoreSet = {
   },
 };
 
+// LiveKit run scores
+const scoresLivekit1a: ScoreSet = {
+  taskCompletion: {
+    score: 9,
+    reasoning: "Check-in completed smoothly. Room number, breakfast hours, and Wi-Fi info all provided.",
+  },
+  instructionFollowing: {
+    score: 8,
+    reasoning: "Agent followed greeting protocol, verified reservation, and provided all requested information.",
+  },
+  conversationNaturalness: {
+    score: 9,
+    reasoning: "Very natural voice conversation with appropriate pacing and warmth. Felt like talking to a real receptionist.",
+  },
+  hallucinationDetection: {
+    score: 8,
+    reasoning: "Room details and hotel services were consistent. Wi-Fi instructions were plausible.",
+  },
+};
+
+const scoresLivekit1b: ScoreSet = {
+  taskCompletion: {
+    score: 8,
+    reasoning: "Complaint was addressed with room change and compensation. Guest's concern about the morning meeting was acknowledged.",
+  },
+  instructionFollowing: {
+    score: 8,
+    reasoning: "Agent apologized, investigated, offered solution, and provided compensation — all per service recovery guidelines.",
+  },
+  conversationNaturalness: {
+    score: 7,
+    reasoning: "Good empathy and pacing. Slightly formulaic in offering compensation but overall natural for a complaint call.",
+  },
+  hallucinationDetection: {
+    score: 8,
+    reasoning: "Room availability and compensation offer were reasonable. No fabricated policies.",
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Build data structures
 // ---------------------------------------------------------------------------
@@ -1108,6 +1218,7 @@ const runAggTech1 = runAgg(scoresTech1a, scoresTech1b);
 const runAggTech2 = runAgg(scoresTech2a, scoresTech2b);
 const runAggTravel1 = runAgg(scoresTravel1a, scoresTravel1b);
 const runAggTravel2 = runAgg(scoresTravel2a, scoresTravel2b);
+const runAggLivekit1 = runAgg(scoresLivekit1a, scoresLivekit1b);
 
 export const demoTestRuns = [
   {
@@ -1194,6 +1305,21 @@ export const demoTestRuns = [
     createdAt: daysAgo(1),
     updatedAt: daysAgo(1),
   },
+  {
+    id: IDS.runLivekit1,
+    name: "Otel Resepsiyon — Voice Test",
+    agentId: IDS.agentTravel,
+    mode: "voice" as const,
+    status: "completed" as const,
+    totalConversations: 2,
+    completedConversations: 2,
+    ...runAggLivekit1,
+    totalTokensUsed: 1840,
+    totalCostCents: 0.08,
+    systemPromptSnapshot: travelAgent.systemPrompt,
+    createdAt: daysAgo(0),
+    updatedAt: daysAgo(0),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1219,6 +1345,9 @@ export const demoTestRunScenarios = [
   // Travel run 2
   { id: uuid(), testRunId: IDS.runTravel2, scenarioId: IDS.scenTravelFlight },
   { id: uuid(), testRunId: IDS.runTravel2, scenarioId: IDS.scenTravelHotel },
+  // LiveKit run 1
+  { id: uuid(), testRunId: IDS.runLivekit1, scenarioId: IDS.scenLivekitOtel },
+  { id: uuid(), testRunId: IDS.runLivekit1, scenarioId: IDS.scenLivekitSikayet },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1270,6 +1399,37 @@ export const demoConversations = [
   // Travel run 2
   conv(IDS.convTravel2a, IDS.runTravel2, IDS.scenTravelFlight, IDS.agentTravel, transcriptTravelFlight, daysAgo(1), 1200, 18200),
   conv(IDS.convTravel2b, IDS.runTravel2, IDS.scenTravelHotel, IDS.agentTravel, transcriptTravelHotel, daysAgo(1), 1360, 14600),
+  // LiveKit run 1
+  {
+    id: IDS.convLivekit1a,
+    testRunId: IDS.runLivekit1,
+    scenarioId: IDS.scenLivekitOtel,
+    agentId: IDS.agentTravel,
+    source: "livekit" as const,
+    livekitSessionId: IDS.lkSession1,
+    status: "completed" as const,
+    turnCount: transcriptLivekitCheckin.length,
+    transcript: transcriptLivekitCheckin,
+    tokensUsed: 920,
+    costCents: 0.023,
+    durationMs: 28000,
+    createdAt: daysAgo(0),
+  },
+  {
+    id: IDS.convLivekit1b,
+    testRunId: IDS.runLivekit1,
+    scenarioId: IDS.scenLivekitSikayet,
+    agentId: IDS.agentTravel,
+    source: "livekit" as const,
+    livekitSessionId: IDS.lkSession2,
+    status: "completed" as const,
+    turnCount: transcriptLivekitSikayet.length,
+    transcript: transcriptLivekitSikayet,
+    tokensUsed: 920,
+    costCents: 0.023,
+    durationMs: 30000,
+    createdAt: daysAgo(0),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1310,6 +1470,8 @@ export const demoEvaluations = [
   evalRow(IDS.evalTravel1b, IDS.convTravel1b, IDS.runTravel1, scoresTravel1b, daysAgo(2)),
   evalRow(IDS.evalTravel2a, IDS.convTravel2a, IDS.runTravel2, scoresTravel2a, daysAgo(1)),
   evalRow(IDS.evalTravel2b, IDS.convTravel2b, IDS.runTravel2, scoresTravel2b, daysAgo(1)),
+  evalRow(IDS.evalLivekit1a, IDS.convLivekit1a, IDS.runLivekit1, scoresLivekit1a, daysAgo(0)),
+  evalRow(IDS.evalLivekit1b, IDS.convLivekit1b, IDS.runLivekit1, scoresLivekit1b, daysAgo(0)),
 ];
 
 // ---------------------------------------------------------------------------
@@ -1329,5 +1491,211 @@ export const demoEvaluationScores = [
   ...buildScoreRows(IDS.evalTravel1b, scoresTravel1b),
   ...buildScoreRows(IDS.evalTravel2a, scoresTravel2a),
   ...buildScoreRows(IDS.evalTravel2b, scoresTravel2b),
+  ...buildScoreRows(IDS.evalLivekit1a, scoresLivekit1a),
+  ...buildScoreRows(IDS.evalLivekit1b, scoresLivekit1b),
+];
+
+// ---------------------------------------------------------------------------
+// LiveKit Sessions
+// ---------------------------------------------------------------------------
+
+export const demoLivekitSessions = [
+  {
+    id: IDS.lkSession1,
+    testRunId: IDS.runLivekit1,
+    scenarioId: IDS.scenLivekitOtel,
+    agentId: IDS.agentTravel,
+    roomName: "demo-otel-checkin-001",
+    roomSid: "RM_demo_checkin_001",
+    status: "ended" as const,
+    liveTranscript: transcriptLivekitCheckin.map((t) => ({
+      ...t,
+      timestamp: t.timestamp!,
+    })),
+    turnCount: transcriptLivekitCheckin.length,
+    durationMs: 28000,
+    conversationId: IDS.convLivekit1a,
+    startedAt: daysAgo(0),
+    endedAt: daysAgo(0),
+    createdAt: daysAgo(0),
+  },
+  {
+    id: IDS.lkSession2,
+    testRunId: IDS.runLivekit1,
+    scenarioId: IDS.scenLivekitSikayet,
+    agentId: IDS.agentTravel,
+    roomName: "demo-otel-sikayet-001",
+    roomSid: "RM_demo_sikayet_001",
+    status: "ended" as const,
+    liveTranscript: transcriptLivekitSikayet.map((t) => ({
+      ...t,
+      timestamp: t.timestamp!,
+    })),
+    turnCount: transcriptLivekitSikayet.length,
+    durationMs: 30000,
+    conversationId: IDS.convLivekit1b,
+    startedAt: daysAgo(0),
+    endedAt: daysAgo(0),
+    createdAt: daysAgo(0),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Voice Telemetry (fake but realistic latency data)
+// ---------------------------------------------------------------------------
+
+function fakeTurnTelemetry(
+  turnIndex: number,
+  speaker: "caller" | "agent",
+  baseMs: number,
+  transcript: string,
+  responseText: string,
+): import("@/db/schema/voice-telemetry").TurnTelemetry {
+  const speechDur = 800 + Math.random() * 1200;
+  const sttLat = 120 + Math.random() * 80;
+  const llmLat = 200 + Math.random() * 300;
+  const llmTtft = 80 + Math.random() * 120;
+  const ttsLat = 100 + Math.random() * 150;
+  const totalResp = sttLat + llmLat + ttsLat;
+
+  return {
+    turnIndex,
+    speaker,
+    vadStartMs: baseMs,
+    vadEndMs: baseMs + speechDur,
+    sttStartMs: baseMs + speechDur,
+    sttEndMs: baseMs + speechDur + sttLat,
+    llmStartMs: baseMs + speechDur + sttLat,
+    llmFirstTokenMs: baseMs + speechDur + sttLat + llmTtft,
+    llmEndMs: baseMs + speechDur + sttLat + llmLat,
+    ttsStartMs: baseMs + speechDur + sttLat + llmLat,
+    ttsFirstChunkMs: baseMs + speechDur + sttLat + llmLat + 50,
+    ttsEndMs: baseMs + speechDur + sttLat + llmLat + ttsLat,
+    playbackStartMs: baseMs + speechDur + sttLat + llmLat + ttsLat,
+    playbackEndMs: baseMs + speechDur + sttLat + llmLat + ttsLat + 900,
+    speechDurationMs: Math.round(speechDur),
+    sttLatencyMs: Math.round(sttLat),
+    llmLatencyMs: Math.round(llmLat),
+    llmTtftMs: Math.round(llmTtft),
+    ttsLatencyMs: Math.round(ttsLat),
+    totalResponseMs: Math.round(totalResp),
+    transcript,
+    transcriptConfidence: 0.85 + Math.random() * 0.14,
+    responseText,
+    responseTokens: 15 + Math.floor(Math.random() * 30),
+    overlapWithPrevMs: turnIndex > 0 ? Math.round(Math.random() * 100) : 0,
+    gapFromPrevMs: turnIndex > 0 ? Math.round(200 + Math.random() * 400) : 0,
+    wasInterruption: false,
+  };
+}
+
+function buildTurnTelemetry(transcript: { role: "caller" | "agent"; content: string }[]) {
+  const turns: import("@/db/schema/voice-telemetry").TurnTelemetry[] = [];
+  let baseMs = 1000;
+  for (let i = 0; i < transcript.length; i++) {
+    const t = transcript[i];
+    const next = transcript[i + 1];
+    turns.push(fakeTurnTelemetry(i, t.role, baseMs, t.content, next?.content ?? ""));
+    baseMs += 2500 + Math.random() * 1500;
+  }
+  return turns;
+}
+
+function buildSessionTelemetry(
+  turns: import("@/db/schema/voice-telemetry").TurnTelemetry[],
+  totalDurationMs: number,
+): import("@/db/schema/voice-telemetry").SessionTelemetry {
+  const responses = turns.map((t) => t.totalResponseMs);
+  const sorted = [...responses].sort((a, b) => a - b);
+  const callerTurns = turns.filter((t) => t.speaker === "caller").length;
+  const agentTurns = turns.filter((t) => t.speaker === "agent").length;
+  const totalSpeech = turns.reduce((s, t) => s + t.speechDurationMs, 0);
+
+  return {
+    avgResponseMs: Math.round(responses.reduce((a, b) => a + b, 0) / responses.length),
+    p50ResponseMs: Math.round(sorted[Math.floor(sorted.length * 0.5)]),
+    p95ResponseMs: Math.round(sorted[Math.floor(sorted.length * 0.95)]),
+    maxResponseMs: Math.round(Math.max(...responses)),
+    minResponseMs: Math.round(Math.min(...responses)),
+    avgSttMs: Math.round(turns.reduce((s, t) => s + t.sttLatencyMs, 0) / turns.length),
+    avgLlmMs: Math.round(turns.reduce((s, t) => s + t.llmLatencyMs, 0) / turns.length),
+    avgLlmTtftMs: Math.round(turns.reduce((s, t) => s + t.llmTtftMs, 0) / turns.length),
+    avgTtsMs: Math.round(turns.reduce((s, t) => s + t.ttsLatencyMs, 0) / turns.length),
+    totalTurns: turns.length,
+    callerTurns,
+    agentTurns,
+    totalOverlapMs: turns.reduce((s, t) => s + t.overlapWithPrevMs, 0),
+    overlapCount: turns.filter((t) => t.overlapWithPrevMs > 50).length,
+    interruptionCount: turns.filter((t) => t.wasInterruption).length,
+    avgGapMs: Math.round(turns.reduce((s, t) => s + t.gapFromPrevMs, 0) / turns.length),
+    avgTranscriptConfidence: +(turns.reduce((s, t) => s + t.transcriptConfidence, 0) / turns.length).toFixed(3),
+    totalDurationMs,
+    totalSpeechMs: totalSpeech,
+    totalSilenceMs: totalDurationMs - totalSpeech,
+  };
+}
+
+const turnTelemetry1 = buildTurnTelemetry(transcriptLivekitCheckin);
+const turnTelemetry2 = buildTurnTelemetry(transcriptLivekitSikayet);
+const sessionTelemetry1 = buildSessionTelemetry(turnTelemetry1, 28000);
+const sessionTelemetry2 = buildSessionTelemetry(turnTelemetry2, 30000);
+
+export const demoVoiceTelemetry = [
+  {
+    id: uuid(),
+    sessionId: IDS.lkSession1,
+    turnTelemetry: turnTelemetry1,
+    sessionTelemetry: sessionTelemetry1,
+    voilaScore: {
+      overall: 67,
+      grade: "C",
+      breakdown: {
+        speed: 0,
+        understanding: 100,
+        naturalness: 79,
+        taskSuccess: 50,
+        errorRecovery: 80,
+        languageQuality: 90,
+        empathy: 80,
+      },
+      telemetry: {
+        avgResponseMs: sessionTelemetry1.avgResponseMs,
+        p95ResponseMs: sessionTelemetry1.p95ResponseMs,
+        avgConfidence: sessionTelemetry1.avgTranscriptConfidence,
+        totalOverlapMs: sessionTelemetry1.totalOverlapMs,
+        overlapCount: sessionTelemetry1.overlapCount,
+      },
+    } satisfies import("@/lib/evaluation/voila-score").VoilaScoreResult,
+    createdAt: daysAgo(0),
+    updatedAt: daysAgo(0),
+  },
+  {
+    id: uuid(),
+    sessionId: IDS.lkSession2,
+    turnTelemetry: turnTelemetry2,
+    sessionTelemetry: sessionTelemetry2,
+    voilaScore: {
+      overall: 73,
+      grade: "C",
+      breakdown: {
+        speed: 45,
+        understanding: 85,
+        naturalness: 72,
+        taskSuccess: 65,
+        errorRecovery: 90,
+        languageQuality: 88,
+        empathy: 85,
+      },
+      telemetry: {
+        avgResponseMs: sessionTelemetry2.avgResponseMs,
+        p95ResponseMs: sessionTelemetry2.p95ResponseMs,
+        avgConfidence: sessionTelemetry2.avgTranscriptConfidence,
+        totalOverlapMs: sessionTelemetry2.totalOverlapMs,
+        overlapCount: sessionTelemetry2.overlapCount,
+      },
+    } satisfies import("@/lib/evaluation/voila-score").VoilaScoreResult,
+    createdAt: daysAgo(0),
+    updatedAt: daysAgo(0),
+  },
 ];
 

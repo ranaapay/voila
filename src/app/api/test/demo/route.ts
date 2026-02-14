@@ -9,6 +9,8 @@ import {
   evaluations,
   evaluationScores,
   metrics,
+  livekitSessions,
+  voiceTelemetry,
 } from "@/db/schema";
 import {
   demoAgents,
@@ -18,6 +20,8 @@ import {
   demoConversations,
   demoEvaluations,
   demoEvaluationScores,
+  demoLivekitSessions,
+  demoVoiceTelemetry,
 } from "@/components/test-fab/demo-data";
 
 // Default metrics (same as src/db/seed.ts but importable)
@@ -82,6 +86,8 @@ export async function POST() {
   }
 
   // 1. Reset — delete everything
+  await db.delete(voiceTelemetry);
+  await db.delete(livekitSessions);
   await db.delete(evaluationScores);
   await db.delete(evaluations);
   await db.delete(conversations);
@@ -106,6 +112,8 @@ export async function POST() {
   await db.insert(conversations).values(demoConversations);
   await db.insert(evaluations).values(demoEvaluations);
   await db.insert(evaluationScores).values(demoEvaluationScores);
+  await db.insert(livekitSessions).values(demoLivekitSessions);
+  await db.insert(voiceTelemetry).values(demoVoiceTelemetry);
 
   return NextResponse.json({ success: true });
 }

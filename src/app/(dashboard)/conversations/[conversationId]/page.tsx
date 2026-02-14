@@ -127,14 +127,9 @@ export default async function ConversationDetailPage({
               <span className="text-[11px] text-[#555] font-mono">
                 {formattedDate}
               </span>
+              <span className="lcd-badge">{sourceLabel}</span>
             </div>
           </div>
-          {telemetryData?.voilaScore && (
-            <VoilaScoreBadge
-              score={telemetryData.voilaScore.overall}
-              grade={telemetryData.voilaScore.grade}
-            />
-          )}
         </div>
       </div>
 
@@ -159,7 +154,13 @@ export default async function ConversationDetailPage({
         <div className="glass-bezel">
           <div className="flex items-center justify-between !mb-6">
             <SectionHeading className="!mb-0">Voila Score</SectionHeading>
-            <span className="lcd-badge">{sourceLabel}</span>
+            <div className="flex items-center gap-3">
+              <VoilaScoreBadge
+                score={telemetryData.voilaScore.overall}
+                grade={telemetryData.voilaScore.grade}
+                size="sm"
+              />
+            </div>
           </div>
           <DimensionBars dimensions={telemetryData.voilaScore.breakdown} />
         </div>
