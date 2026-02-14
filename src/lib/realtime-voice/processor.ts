@@ -32,6 +32,7 @@ import {
   downloadEgressByUrl,
   cleanupTempFile,
 } from "@/lib/audio/r2-client";
+import { finalizeTestRun } from "@/lib/runs/finalize";
 
 function canDownloadRecording(recordingUrl: string): boolean {
   // Public URLs can always be downloaded via HTTP
@@ -355,6 +356,11 @@ export async function processCompletedSession(
     // Don't fail the session - Voila Score is additive
   }
 
+  // Finalize the parent test run (aggregate scores, update status)
+  if (session.testRunId) {
+    await finalizeTestRun(session.testRunId);
+  }
+
   return {
     conversationId: conversation.id,
     evaluationId: evaluation.id,
@@ -415,6 +421,11 @@ export async function processFailedSession(
     .where(eq(livekitSessions.id, sessionId));
 
   console.log(`[Processor] Created failed conversation: ${conversation.id}`);
+
+  // Finalize the parent test run (aggregate scores, update status)
+  if (session.testRunId) {
+    await finalizeTestRun(session.testRunId);
+  }
 
   return { conversationId: conversation.id };
 }
