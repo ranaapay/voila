@@ -2,15 +2,16 @@ import { generateWithFal } from "@/lib/llm/client";
 import { judgeModel } from "@/lib/llm/models";
 import { retryWithBackoff } from "@/lib/llm/retry";
 
-interface LLMJudgeScores {
+export interface LLMJudgeScores {
   taskSuccess: number;
   errorRecovery: number;
   languageQuality: number;
   empathy: number;
+  understanding: number;
 }
 
 /**
- * Turkish LLM judge prompts for 4 evaluation dimensions.
+ * Turkish LLM judge prompts for 5 evaluation dimensions.
  * Each prompt asks for a 0-10 integer rating.
  */
 export const VOILA_JUDGE_PROMPTS = {
@@ -76,6 +77,21 @@ Sadece 0 ile 10 arasında bir tam sayı ile yanıt ver.`,
 - 0: Kaba veya uygunsuz iletişim
 
 Sadece 0 ile 10 arasında bir tam sayı ile yanıt ver.`,
+
+  understanding: `Sen bir yapay zeka değerlendirme uzmanısın. Aşağıdaki konuşmada yapay zeka asistanının arayan kişinin niyetini ve taleplerini ne kadar iyi anladığını değerlendir.
+
+## Konuşma Metni
+{transcript}
+
+## Değerlendirme Kriterleri - Anlama
+- 9-10: Arayanın niyetini tam olarak anladı, tüm talepleri doğru yorumladı
+- 7-8: Ana niyeti anladı, bazı detaylarda küçük yanlış anlamalar var
+- 5-6: Kısmen anladı, bazı önemli noktaları kaçırdı
+- 3-4: Çoğu talebi yanlış anladı, sürekli açıklama istedi
+- 1-2: Neredeyse hiçbir şeyi anlamadı
+- 0: Tamamen yanlış anladı, konuyla alakasız yanıtlar verdi
+
+Sadece 0 ile 10 arasında bir tam sayı ile yanıt ver.`,
 } as const;
 
 /**
@@ -107,7 +123,7 @@ export function parseJudgeScore(text: string): number {
 }
 
 /**
- * Run all 4 Voila judge dimensions in parallel and return scores.
+ * Run all 5 Voila judge dimensions in parallel and return scores.
  */
 export async function runVoilaJudge(
   transcript: string,
@@ -128,13 +144,14 @@ export async function runVoilaJudge(
     return parseJudgeScore(result.text);
   };
 
-  const [taskSuccess, errorRecovery, languageQuality, empathy] =
+  const [taskSuccess, errorRecovery, languageQuality, empathy, understanding] =
     await Promise.all([
       evaluate(VOILA_JUDGE_PROMPTS.taskSuccess, { transcript, goal }),
       evaluate(VOILA_JUDGE_PROMPTS.errorRecovery, { transcript }),
       evaluate(VOILA_JUDGE_PROMPTS.languageQuality, { transcript }),
       evaluate(VOILA_JUDGE_PROMPTS.empathy, { transcript }),
+      evaluate(VOILA_JUDGE_PROMPTS.understanding, { transcript }),
     ]);
 
-  return { taskSuccess, errorRecovery, languageQuality, empathy };
+  return { taskSuccess, errorRecovery, languageQuality, empathy, understanding };
 }

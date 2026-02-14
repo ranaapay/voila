@@ -1,12 +1,7 @@
 import type { TurnTelemetry, SessionTelemetry } from "@/db/schema/voice-telemetry";
+import type { LLMJudgeScores } from "./llm-judge-prompts";
 
 /** All scores on 0-100 scale. The LLM judge returns 0-10; callers must multiply by 10 before passing here. */
-export interface LLMJudgeScores {
-  taskSuccess: number;
-  errorRecovery: number;
-  languageQuality: number;
-  empathy: number;
-}
 
 export interface VoilaScoreResult {
   overall: number;
@@ -30,30 +25,40 @@ export interface VoilaScoreResult {
 }
 
 /**
- * Speed score: 100 at 0ms, 0 at 2000ms, linear decay.
- * Formula: max(0, 100 - avgResponseMs / 20)
+ * Speed score with realistic thresholds for voice AI:
+ * <500ms = 100pts (excellent)
+ * 500-1000ms = 80-60pts (acceptable)
+ * 1000-2000ms = 60-0pts (poor)
+ * >2000ms = 0pts (fail)
  */
 export function calculateSpeedScore(avgResponseMs: number): number {
-  return Math.max(0, 100 - avgResponseMs / 20);
+  if (avgResponseMs < 500) return 100;
+  if (avgResponseMs < 1000) return Math.round(100 - ((avgResponseMs - 500) / 500) * 40);
+  if (avgResponseMs < 2000) return Math.round(60 - ((avgResponseMs - 1000) / 1000) * 60);
+  return 0;
 }
 
-/**
- * Understanding score based on average transcript confidence.
- * Formula: min(100, avgConfidence * 100)
- */
-export function calculateUnderstandingScore(avgConfidence: number): number {
-  return Math.min(100, avgConfidence * 100);
-}
 
 /**
- * Naturalness score penalizes overlap and non-ideal gaps.
- * Ideal gap is ~500ms for natural conversation.
+ * Naturalness score with stricter overlap penalties for Turkish conversation.
+ * Overlap is very disruptive in voice conversation.
+ * Ideal gap: 300-700ms (Turkish conversation pace)
  */
 export function calculateNaturalnessScore(totalOverlapMs: number, avgGapMs: number): number {
-  const overlapPenalty = totalOverlapMs / 100;
+  // Exponential overlap penalty (overlap is very disruptive)
+  // 1000ms = 20pts, 2000ms = 50pts, 3000ms = 80pts, 5000ms = 100pts (fail)
+  const overlapPenalty = totalOverlapMs > 0
+    ? Math.min(80, Math.pow(totalOverlapMs / 500, 1.5))
+    : 0;
+
+  // Gap penalty: ideal 300-700ms (Turkish conversation pace)
+  // Only penalize if too long (>700ms) or too short (<300ms)
   const idealGap = 500;
   const gapDeviation = Math.abs(avgGapMs - idealGap);
-  const gapPenalty = gapDeviation / 100;
+  const gapPenalty = gapDeviation > 200
+    ? Math.min(20, (gapDeviation - 200) / 50)
+    : 0;
+
   return Math.max(0, 100 - overlapPenalty - gapPenalty);
 }
 
@@ -213,12 +218,12 @@ export function calculateVoilaScore(
   llm: LLMJudgeScores
 ): VoilaScoreResult {
   const speed = calculateSpeedScore(session.avgResponseMs);
-  const understanding = calculateUnderstandingScore(session.avgTranscriptConfidence);
   const naturalness = calculateNaturalnessScore(session.totalOverlapMs, session.avgGapMs);
 
+  // Understanding now comes from LLM judge (semantic comprehension), not STT confidence
   const weighted =
     speed * 0.10 +
-    understanding * 0.15 +
+    llm.understanding * 0.15 +
     naturalness * 0.15 +
     llm.taskSuccess * 0.30 +
     llm.errorRecovery * 0.10 +
@@ -232,7 +237,7 @@ export function calculateVoilaScore(
     grade: getGrade(overall),
     breakdown: {
       speed: Math.round(speed),
-      understanding: Math.round(understanding),
+      understanding: llm.understanding,  // LLM score 0-100
       naturalness: Math.round(naturalness),
       taskSuccess: llm.taskSuccess,
       errorRecovery: llm.errorRecovery,

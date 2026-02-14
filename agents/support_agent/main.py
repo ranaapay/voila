@@ -1122,13 +1122,15 @@ async def run_responder_agent_in_room(
                     total_response_ms = max(0.0, tts_first_ms - vad_end_ms)
 
                     # Build telemetry dict
+                    # Use agent's TTS times for VAD (when agent actually speaks)
+                    # NOT caller's VAD times (when we detected caller speech)
                     telemetry_dict = {
                         "turnIndex": turn_index,
                         "speaker": "agent",
                         "reportedBy": "agent",
-                        "vadStartMs": round(vad_start_ms),
-                        "vadEndMs": round(vad_end_ms),
-                        "sttStartMs": round(stt_start_ms),
+                        "vadStartMs": round(tts_first_ms),  # Agent speech start (TTS first chunk)
+                        "vadEndMs": round(tts_end_ms),       # Agent speech end (TTS complete)
+                        "sttStartMs": round(stt_start_ms),   # Keep caller's STT timing
                         "sttEndMs": round(stt_end_ms),
                         "llmStartMs": round(llm_start_ms),
                         "llmFirstTokenMs": round(llm_first_token_ms),

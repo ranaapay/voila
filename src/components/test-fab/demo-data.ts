@@ -1611,6 +1611,12 @@ function buildSessionTelemetry(
   const agentTurns = turns.filter((t) => t.speaker === "agent").length;
   const totalSpeech = turns.reduce((s, t) => s + t.speechDurationMs, 0);
 
+  // Calculate error statistics
+  const sttErrors = turns.filter((t) => t.errors?.stt).length;
+  const llmErrors = turns.filter((t) => t.errors?.llm).length;
+  const ttsErrors = turns.filter((t) => t.errors?.tts).length;
+  const totalErrors = sttErrors + llmErrors + ttsErrors;
+
   return {
     avgResponseMs: Math.round(responses.reduce((a, b) => a + b, 0) / responses.length),
     p50ResponseMs: Math.round(sorted[Math.floor(sorted.length * 0.5)]),
@@ -1632,6 +1638,10 @@ function buildSessionTelemetry(
     totalDurationMs,
     totalSpeechMs: totalSpeech,
     totalSilenceMs: totalDurationMs - totalSpeech,
+    totalErrors,
+    sttErrorRate: +(sttErrors / turns.length).toFixed(3),
+    llmErrorRate: +(llmErrors / turns.length).toFixed(3),
+    ttsErrorRate: +(ttsErrors / turns.length).toFixed(3),
   };
 }
 

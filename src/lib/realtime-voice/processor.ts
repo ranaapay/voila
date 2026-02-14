@@ -347,6 +347,7 @@ export async function processCompletedSession(
         errorRecovery: llmScoresRaw.errorRecovery * 10,
         languageQuality: llmScoresRaw.languageQuality * 10,
         empathy: llmScoresRaw.empathy * 10,
+        understanding: llmScoresRaw.understanding * 10,
       };
 
       // Calculate final Voila Score
