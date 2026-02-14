@@ -141,6 +141,10 @@ class LatencyTracker:
         return {"turn_count": self.turn_count, "timestamps": self.timestamps.copy()}
 
 
+POST_SPEAK_COOLDOWN_SEC = 0.2
+INITIAL_POST_SPEAK_COOLDOWN_SEC = 0.3
+
+
 class CallerAgent:
     """
     A simulated caller agent that converses with the agent under test.
@@ -582,7 +586,7 @@ async def run_caller_agent_in_room(
         except Exception:
             pass
         await agent.conv_manager.report_turn("caller", scenario.initial_message)
-        await asyncio.sleep(1.0)  # Cooldown after initial message
+        await asyncio.sleep(INITIAL_POST_SPEAK_COOLDOWN_SEC)  # Cooldown after initial message
         listening_enabled.set()
         agent.latency_tracker.reset()
 
@@ -737,7 +741,13 @@ async def run_caller_agent_in_room(
 
 
                 if agent_text:
-                    print(f"[CallerAgent] Agent said (raw STT): {agent_text}")
+                    agent_text = await correct_stt_with_llm(
+                        agent_text,
+                        stt_context,
+                        config,
+                        http_client=agent.http_client,
+                    )
+                    print(f"[CallerAgent] Agent said (STT): {agent_text}")
 
                     # Generate and speak response (streaming LLM + sentence-level TTS)
                     listening_enabled.clear()  # Mute VAD while speaking
@@ -749,7 +759,9 @@ async def run_caller_agent_in_room(
                     llm_start_ts = time.time()
                     response = await stream_response_and_speak(agent, audio_source, agent_text)
                     tts_end_ts = time.time()
-                    llm_end_ts = tts_end_ts  # Combined timing
+                    llm_start_ts = agent.latency_tracker.timestamps.get("llm_start", llm_start_ts)
+                    llm_end_ts = agent.latency_tracker.timestamps.get("llm_complete", tts_end_ts)
+                    tts_end_ts = agent.latency_tracker.timestamps.get("tts_complete", tts_end_ts)
                     total_response_ms = (tts_end_ts - llm_start_ts) * 1000
                     print(f"[Latency] === Response Complete: {total_response_ms:.0f}ms ===")
                     print(f"[CallerAgent] Responding: {response}")
@@ -758,7 +770,7 @@ async def run_caller_agent_in_room(
                         await room.local_participant.publish_data(b"CALLER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.3)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
+                    await asyncio.sleep(POST_SPEAK_COOLDOWN_SEC)  # Buffer for audio pipeline flush
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "caller" turn (not garbled STT)
@@ -780,7 +792,7 @@ async def run_caller_agent_in_room(
                             print(f"[CallerAgent] Warning: Could not send CALLER_END: {e}")
 
                     # Report caller turn telemetry (self-reported, accurate timing)
-                    tts_start_ts = llm_start_ts  # Streaming: TTS starts as LLM streams
+                    tts_start_ts = agent.latency_tracker.timestamps.get("tts_start", llm_start_ts)
                     vad_start_ms = (vad_start_ts - session_start) * 1000
                     vad_end_ms = (vad_end_ts - session_start) * 1000
                     stt_start_ms = (stt_start_ts - session_start) * 1000
@@ -1218,7 +1230,7 @@ async def entrypoint(ctx: JobContext):
     # Quick TTS warmup check (fast if already warm from keepalive, ~6s if cold)
     try:
         config = Config.from_env()
-        tts = FalAITTS(config.fal_api_key)
+        tts = FalAITTS(model=config.fal_tts_model, api_key=config.fal_api_key)
         async for _ in tts.stream("Merhaba"):
             break
         print("[CallerAgent] TTS warm check OK")
@@ -1242,13 +1254,13 @@ async def entrypoint(ctx: JobContext):
     print(f"[CallerAgent] Scenario loaded - Goal: {scenario.goal}")
 
     # Run conversation in the connected room
-    # In worker mode, both agents are dispatched simultaneously, so skip READY signal wait
+    # Keep readiness gate enabled to avoid first-turn races in worker mode.
     await run_caller_agent_in_room(
         session_id,
         config,
         scenario,
         ctx.room,
-        wait_for_ready_signal=False,  # Worker mode: no READY signal handshake
+        wait_for_ready_signal=True,
     )
 
 
@@ -1258,7 +1270,7 @@ async def _prewarm_endpoints():
 
     # Warm TTS
     try:
-        tts = FalAITTS(config.fal_api_key)
+        tts = FalAITTS(model=config.fal_tts_model, api_key=config.fal_api_key)
         async for _ in tts.stream("Merhaba"):
             break  # Just need first chunk to spin up GPU
         print("[Prewarm] TTS endpoint warm")
@@ -1296,7 +1308,7 @@ def _start_keepalive_thread():
             while True:
                 await asyncio.sleep(180)  # Every 3 minutes
                 try:
-                    tts = FalAITTS(config.fal_api_key)
+                    tts = FalAITTS(model=config.fal_tts_model, api_key=config.fal_api_key)
                     async for _ in tts.stream("test"):
                         break
                     print("[Keepalive] TTS ping OK")

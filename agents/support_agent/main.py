@@ -56,6 +56,8 @@ project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(_
 load_dotenv(os.path.join(project_root, ".env.local"))
 load_dotenv(os.path.join(project_root, ".env"))
 
+POST_SPEAK_COOLDOWN_SEC = 0.2
+
 
 class ResponderAgent:
     """Call center representative agent that handles incoming calls.
@@ -550,6 +552,7 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
     """Stream LLM response and speak sentences as they complete."""
     queue = asyncio.Queue()
     full_response = ""
+    spoken_sentences: list[str] = []
     agent.last_tts_start_ts = None
     agent.last_tts_first_chunk_ts = None
     agent.last_tts_end_ts = None
@@ -574,11 +577,17 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                     if sentence:
                         clean_sentence = sanitize_for_voice(sentence, max_sentences=1, max_chars=160)
                         if clean_sentence:
-                            await queue.put(clean_sentence)
+                            enforced_sentence = agent.enforce_reservation_policy(clean_sentence)
+                            if enforced_sentence:
+                                spoken_sentences.append(enforced_sentence)
+                                await queue.put(enforced_sentence)
         if sentence_buf.strip():
             clean_tail = sanitize_for_voice(sentence_buf, max_sentences=1, max_chars=160)
             if clean_tail:
-                await queue.put(clean_tail)
+                enforced_tail = agent.enforce_reservation_policy(clean_tail)
+                if enforced_tail:
+                    spoken_sentences.append(enforced_tail)
+                    await queue.put(enforced_tail)
         await queue.put(None)
 
     async def tts_consumer():
@@ -617,6 +626,8 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
 
     await asyncio.gather(llm_producer(), tts_consumer())
     agent.last_tts_end_ts = time.time()
+    if spoken_sentences:
+        return sanitize_for_voice(" ".join(spoken_sentences), max_sentences=1, max_chars=150)
     return sanitize_for_voice(full_response, max_sentences=1, max_chars=150)
 
 
@@ -924,7 +935,8 @@ async def run_responder_agent_in_room(
                 print(f"[Latency/STT] Complete: {stt_total_ms:.0f}ms | Result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
 
                 if caller_text:
-                    print(f"[ResponderAgent] Caller said (raw STT): {caller_text}")
+                    caller_text = await agent.correct_stt(caller_text, stt_context)
+                    print(f"[ResponderAgent] Caller said (STT): {caller_text}")
 
                     # Compute VAD timing (used later in agent telemetry)
                     vad_start_ms = (vad_start_ts - session_start) * 1000
@@ -948,7 +960,6 @@ async def run_responder_agent_in_room(
                         pass
 
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
-                    response = agent.enforce_reservation_policy(response)
 
                     llm_end_ts = agent.last_llm_end_ts or time.time()
                     tts_start_ts = agent.last_tts_start_ts or llm_start_ts
@@ -968,7 +979,7 @@ async def run_responder_agent_in_room(
                         await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
                     except Exception:
                         pass
-                    await asyncio.sleep(0.3)  # Buffer for audio pipeline flush (prevents VAD firing on TTS tail)
+                    await asyncio.sleep(POST_SPEAK_COOLDOWN_SEC)  # Buffer for audio pipeline flush
                     listening_enabled.set()  # Re-enable VAD
 
                     # Report clean LLM text as "agent" turn (not garbled STT)
@@ -1100,7 +1111,7 @@ async def entrypoint(ctx: JobContext):
     # Quick TTS warmup check (fast if already warm from keepalive, ~6s if cold)
     try:
         config = get_config()
-        tts = FalAITTS(config["fal_api_key"])
+        tts = FalAITTS(model=config["fal_tts_model"], api_key=config["fal_api_key"])
         async for _ in tts.stream("Merhaba"):
             break
         print("[ResponderAgent] TTS warm check OK")
@@ -1129,14 +1140,14 @@ async def entrypoint(ctx: JobContext):
         system_prompt = DEFAULT_SYSTEM_PROMPT
         scenario_context = ""
 
-    # Run conversation in the connected room
-    # In worker mode, both agents are dispatched simultaneously, so skip READY signal
+    # Run conversation in the connected room.
+    # Keep READY enabled to reduce first-turn race conditions in worker mode.
     await run_responder_agent_in_room(
         session_id,
         config,
         system_prompt,
         ctx.room,
-        send_ready_signal=False,
+        send_ready_signal=True,
         scenario_context=scenario_context,
     )
 
@@ -1147,7 +1158,7 @@ async def _prewarm_endpoints():
 
     # Warm TTS
     try:
-        tts = FalAITTS(config["fal_api_key"])
+        tts = FalAITTS(model=config["fal_tts_model"], api_key=config["fal_api_key"])
         async for _ in tts.stream("Merhaba"):
             break  # Just need first chunk to spin up GPU
         print("[Prewarm] TTS endpoint warm")
@@ -1185,7 +1196,7 @@ def _start_keepalive_thread():
             while True:
                 await asyncio.sleep(180)  # Every 3 minutes
                 try:
-                    tts = FalAITTS(config["fal_api_key"])
+                    tts = FalAITTS(model=config["fal_tts_model"], api_key=config["fal_api_key"])
                     async for _ in tts.stream("test"):
                         break
                     print("[Keepalive] TTS ping OK")
