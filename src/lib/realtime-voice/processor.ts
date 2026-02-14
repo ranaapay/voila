@@ -33,6 +33,9 @@ import {
   cleanupTempFile,
 } from "@/lib/audio/r2-client";
 import { finalizeTestRun } from "@/lib/runs/finalize";
+import { createModuleLogger } from "@/lib/logging/logger";
+
+const logger = createModuleLogger("Processor");
 
 function canDownloadRecording(recordingUrl: string): boolean {
   // Public URLs can always be downloaded via HTTP
@@ -57,7 +60,7 @@ export interface ProcessingResult {
 export async function processCompletedSession(
   sessionId: string
 ): Promise<ProcessingResult> {
-  console.log(`[Processor] Processing session: ${sessionId}`);
+  logger.info({ sessionId }, 'Processing session');
 
   // Fetch session with related data
   const session = await db.query.livekitSessions.findFirst({
@@ -108,9 +111,7 @@ export async function processCompletedSession(
     });
 
     if (existingConversation) {
-      console.log(
-        `[Processor] Conversation already exists: ${session.conversationId}`
-      );
+      logger.info({ sessionId, conversationId: session.conversationId }, 'Conversation already exists');
 
       // Check for existing evaluation
       const existingEvaluation = await db.query.evaluations.findFirst({
@@ -129,7 +130,7 @@ export async function processCompletedSession(
   }
 
   // Create conversation record
-  console.log(`[Processor] Creating conversation record`);
+  logger.info({ sessionId }, 'Creating conversation record');
   const [conversation] = await db
     .insert(conversations)
     .values({
@@ -154,7 +155,7 @@ export async function processCompletedSession(
     .set({ conversationId: conversation.id })
     .where(eq(livekitSessions.id, sessionId));
 
-  console.log(`[Processor] Created conversation: ${conversation.id}`);
+  logger.info({ sessionId, conversationId: conversation.id }, 'Created conversation');
 
   // === Egress Recording Processing ===
   // Download composite room recording from R2, transcribe with Deepgram,
@@ -166,7 +167,7 @@ export async function processCompletedSession(
     try {
       // Retry download with delay — the egress file may not be available in R2
       // immediately after the egress stop returns
-      console.log(`[Processor] Downloading egress recording: ${session.recordingUrl}`);
+      logger.info({ sessionId, recordingUrl: session.recordingUrl }, 'Downloading egress recording');
       const maxRetries = 5;
       for (let attempt = 1; attempt <= maxRetries; attempt++) {
         try {
@@ -175,29 +176,34 @@ export async function processCompletedSession(
         } catch (dlError) {
           if (attempt === maxRetries) throw dlError;
           const delayMs = attempt * 5_000; // 5s, 10s, 15s, 20s
-          console.log(`[Processor] Download attempt ${attempt}/${maxRetries} failed, retrying in ${delayMs / 1000}s...`);
+          logger.warn({ sessionId, attempt, maxRetries, delayMs }, 'Download attempt failed, retrying');
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
 
       if (!tempFilePath) throw new Error("Download failed after all retries");
 
-      console.log(`[Processor] Transcribing egress recording with Deepgram`);
+      logger.info({ sessionId }, 'Transcribing egress recording with Deepgram');
       const deepgramResult = await transcribeAudio(tempFilePath);
 
-      console.log(
-        `[Processor] Deepgram result - ` +
-        `words: ${deepgramResult.words.length}, ` +
-        `utterances: ${deepgramResult.utterances.length}, ` +
-        `duration: ${deepgramResult.durationSeconds.toFixed(1)}s`
-      );
+      logger.info({
+        sessionId,
+        words: deepgramResult.words.length,
+        utterances: deepgramResult.utterances.length,
+        durationSeconds: deepgramResult.durationSeconds,
+      }, 'Deepgram result');
 
-      console.log(`[Processor] Extracting audio features`);
+      logger.info({ sessionId }, 'Extracting audio features');
       const speakerStats = analyzeSpeakers(deepgramResult);
       // Use the live transcript to determine who spoke first (agent or caller)
       const firstSpeakerRole = liveTranscript.length > 0 ? liveTranscript[0].role : undefined;
       const speakerMapping = suggestSpeakerMapping(speakerStats, firstSpeakerRole);
-      console.log(`[Processor] Speaker mapping: caller=${speakerMapping.caller}, agent=${speakerMapping.agent} (first speaker: ${firstSpeakerRole ?? "unknown"})`);
+      logger.info({
+        sessionId,
+        callerSpeaker: speakerMapping.caller,
+        agentSpeaker: speakerMapping.agent,
+        firstSpeakerRole: firstSpeakerRole ?? "unknown",
+      }, 'Speaker mapping');
       audioFeatures = extractAudioFeatures(deepgramResult, speakerMapping);
 
       // Store audioFeatures on the conversation record
@@ -206,23 +212,23 @@ export async function processCompletedSession(
         .set({ audioFeatures })
         .where(eq(conversations.id, conversation.id));
 
-      console.log(
-        `[Processor] Audio features extracted - ` +
-        `latency: ${Math.round(audioFeatures.avgResponseLatencyMs)}ms, ` +
-        `turns: ${audioFeatures.turnCount}, ` +
-        `interruptions: ${audioFeatures.totalInterruptions}`
-      );
+      logger.info({
+        sessionId,
+        avgResponseLatencyMs: Math.round(audioFeatures.avgResponseLatencyMs),
+        turnCount: audioFeatures.turnCount,
+        totalInterruptions: audioFeatures.totalInterruptions,
+      }, 'Audio features extracted');
     } catch (error) {
-      console.error(`[Processor] Egress processing failed (continuing without voice metrics):`, error);
+      logger.error({ sessionId, error }, 'Egress processing failed (continuing without voice metrics)');
       // Don't fail the session — voice metrics are additive
     } finally {
       if (tempFilePath) cleanupTempFile(tempFilePath);
     }
   } else {
     if (!session.recordingUrl) {
-      console.log(`[Processor] No recording URL — skipping voice analysis`);
+      logger.info({ sessionId }, 'No recording URL — skipping voice analysis');
     } else {
-      console.log(`[Processor] R2 not configured — skipping voice analysis`);
+      logger.info({ sessionId }, 'R2 not configured — skipping voice analysis');
     }
   }
 
@@ -243,10 +249,11 @@ export async function processCompletedSession(
     ? metricInputs
     : metricInputs.filter((m) => m.category !== "voice");
 
-  console.log(
-    `[Processor] Running evaluation with ${metricsToEvaluate.length} metrics` +
-    (audioFeatures ? ` (including voice)` : ` (content only)`)
-  );
+  logger.info({
+    sessionId,
+    metricsCount: metricsToEvaluate.length,
+    includesVoice: !!audioFeatures,
+  }, 'Running evaluation');
 
   // Run evaluation
   const evalResult = await evaluateConversation({
@@ -264,9 +271,11 @@ export async function processCompletedSession(
     passThreshold: agent?.passThreshold ?? 6.0,
   });
 
-  console.log(
-    `[Processor] Evaluation complete - Score: ${evalResult.overallScore}, Pass: ${evalResult.passFail}`
-  );
+  logger.info({
+    sessionId,
+    overallScore: evalResult.overallScore,
+    passFail: evalResult.passFail,
+  }, 'Evaluation complete');
 
   // Save evaluation record
   const [evaluation] = await db
@@ -293,7 +302,7 @@ export async function processCompletedSession(
     });
   }
 
-  console.log(`[Processor] Saved evaluation: ${evaluation.id}`);
+  logger.info({ sessionId, evaluationId: evaluation.id }, 'Saved evaluation');
 
   // Update conversation status
   await db
@@ -312,7 +321,7 @@ export async function processCompletedSession(
     });
 
     if (telemetryRecord && telemetryRecord.turnTelemetry && telemetryRecord.turnTelemetry.length > 0) {
-      console.log(`[Processor] Calculating Voila Score for session ${sessionId}`);
+      logger.info({ sessionId }, 'Calculating Voila Score');
 
       // Calculate session summary from turn data
       const sessionSummary = calculateSessionSummary(telemetryRecord.turnTelemetry);
@@ -342,17 +351,21 @@ export async function processCompletedSession(
 
       // Calculate final Voila Score
       const voilaScore = calculateVoilaScore(sessionSummary, llmScores);
-      console.log(`[Processor] Voila Score: ${voilaScore.overall} (${voilaScore.grade})`);
+      logger.info({
+        sessionId,
+        overall: voilaScore.overall,
+        grade: voilaScore.grade,
+      }, 'Voila Score calculated');
 
       // Save Voila Score
       await db.update(voiceTelemetry)
         .set({ voilaScore: voilaScore, updatedAt: new Date() })
         .where(eq(voiceTelemetry.id, telemetryRecord.id));
     } else {
-      console.log(`[Processor] No telemetry data for session ${sessionId}, skipping Voila Score`);
+      logger.info({ sessionId }, 'No telemetry data, skipping Voila Score');
     }
   } catch (error) {
-    console.error(`[Processor] Error calculating Voila Score:`, error);
+    logger.error({ sessionId, error }, 'Error calculating Voila Score');
     // Don't fail the session - Voila Score is additive
   }
 
@@ -377,7 +390,7 @@ export async function processFailedSession(
   sessionId: string,
   error: string
 ): Promise<{ conversationId: string }> {
-  console.log(`[Processor] Processing failed session: ${sessionId}`);
+  logger.info({ sessionId, error }, 'Processing failed session');
 
   const session = await db.query.livekitSessions.findFirst({
     where: eq(livekitSessions.id, sessionId),
@@ -420,7 +433,7 @@ export async function processFailedSession(
     .set({ conversationId: conversation.id })
     .where(eq(livekitSessions.id, sessionId));
 
-  console.log(`[Processor] Created failed conversation: ${conversation.id}`);
+  logger.info({ sessionId, conversationId: conversation.id }, 'Created failed conversation');
 
   // Finalize the parent test run (aggregate scores, update status)
   if (session.testRunId) {

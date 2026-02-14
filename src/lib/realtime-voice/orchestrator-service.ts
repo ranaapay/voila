@@ -13,6 +13,9 @@ import {
   type SpawnResult,
 } from "./caller-agent-spawner";
 import { getSession, updateSessionStatus } from "./session-manager";
+import { createModuleLogger } from "@/lib/logging/logger";
+
+const logger = createModuleLogger("Orchestrator");
 
 /**
  * Configuration for orchestrating a session
@@ -75,7 +78,7 @@ async function waitFor(
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
 
-  console.error(`[Orchestrator] Timeout waiting for: ${description}`);
+  logger.error({ description, timeout }, 'Timeout waiting for condition');
   return false;
 }
 
@@ -86,7 +89,7 @@ export async function ensureUserAgentReady(
   roomName: string,
   timeout = 30000
 ): Promise<boolean> {
-  console.log(`[Orchestrator] Waiting for user's agent to join room: ${roomName}`);
+  logger.info({ roomName }, "Waiting for user's agent to join room");
 
   const isReady = await waitFor(
     async () => {
@@ -97,9 +100,11 @@ export async function ensureUserAgentReady(
         );
 
         if (userAgent) {
-          console.log(
-            `[Orchestrator] User's agent connected: ${userAgent.identity} (state: ${userAgent.state})`
-          );
+          logger.info({
+            roomName,
+            identity: userAgent.identity,
+            state: userAgent.state,
+          }, "User's agent connected");
           return true;
         }
         return false;
@@ -116,7 +121,7 @@ export async function ensureUserAgentReady(
   );
 
   if (!isReady) {
-    console.error(`[Orchestrator] User's agent did not join within ${timeout}ms`);
+    logger.error({ roomName, timeout }, "User's agent did not join within timeout");
   }
 
   return isReady;
@@ -129,7 +134,7 @@ export async function spawnAndMonitorCaller(
   config: OrchestrationConfig,
   timeout = 30000
 ): Promise<{ success: boolean; processId?: string; error?: string }> {
-  console.log(`[Orchestrator] Spawning caller agent for session ${config.sessionId}`);
+  logger.info({ sessionId: config.sessionId }, 'Spawning caller agent');
 
   // Spawn the caller agent process
   const spawnResult = await spawnCallerAgent({
@@ -145,7 +150,7 @@ export async function spawnAndMonitorCaller(
     };
   }
 
-  console.log(`[Orchestrator] Caller agent spawned: ${spawnResult.processId}`);
+  logger.info({ sessionId: config.sessionId, processId: spawnResult.processId }, 'Caller agent spawned');
 
   // Wait for caller to connect to the room
   const isConnected = await waitFor(
@@ -157,9 +162,11 @@ export async function spawnAndMonitorCaller(
         );
 
         if (callerAgent) {
-          console.log(
-            `[Orchestrator] Caller agent connected: ${callerAgent.identity} (state: ${callerAgent.state})`
-          );
+          logger.info({
+            sessionId: config.sessionId,
+            identity: callerAgent.identity,
+            state: callerAgent.state,
+          }, 'Caller agent connected');
           return true;
         }
         return false;
@@ -175,12 +182,12 @@ export async function spawnAndMonitorCaller(
   );
 
   if (!isConnected) {
-    console.error(`[Orchestrator] Caller agent did not connect within ${timeout}ms`);
+    logger.error({ sessionId: config.sessionId, timeout }, 'Caller agent did not connect within timeout');
     // Kill the spawned process since it's not connecting
     try {
       await killCallerAgent(config.sessionId);
     } catch (error) {
-      console.warn(`[Orchestrator] Failed to kill non-connecting caller agent:`, error);
+      logger.warn({ sessionId: config.sessionId, error }, 'Failed to kill non-connecting caller agent');
     }
 
     return {
@@ -227,7 +234,7 @@ export async function monitorBothAgents(
       timestamp: new Date(),
     };
   } catch (error) {
-    console.error(`[Orchestrator] Failed to monitor agents:`, error);
+    logger.error({ roomName, error }, 'Failed to monitor agents');
     return {
       userAgent: { connected: false },
       callerAgent: { connected: false },
@@ -245,39 +252,39 @@ export async function restartOnFailure(
   config: OrchestrationConfig,
   failedAgent: "user" | "caller"
 ): Promise<boolean> {
-  console.log(`[Orchestrator] Handling ${failedAgent} agent failure for session ${sessionId}`);
+  logger.info({ sessionId, failedAgent }, 'Handling agent failure');
 
   const session = await getSession(sessionId);
   if (!session || session.status === "ended" || session.status === "failed") {
-    console.log(`[Orchestrator] Session already ended/failed, not restarting`);
+    logger.info({ sessionId }, 'Session already ended/failed, not restarting');
     return false;
   }
 
   if (failedAgent === "caller") {
     // Restart caller agent
-    console.log(`[Orchestrator] Attempting to restart caller agent`);
+    logger.info({ sessionId }, 'Attempting to restart caller agent');
 
     // Kill existing process if any
     try {
       await killCallerAgent(sessionId);
     } catch (error) {
-      console.warn(`[Orchestrator] Error killing old caller agent:`, error);
+      logger.warn({ sessionId, error }, 'Error killing old caller agent');
     }
 
     // Spawn new caller
     const result = await spawnAndMonitorCaller(config, 20000);
 
     if (result.success) {
-      console.log(`[Orchestrator] Caller agent successfully restarted`);
+      logger.info({ sessionId }, 'Caller agent successfully restarted');
       return true;
     } else {
-      console.error(`[Orchestrator] Failed to restart caller agent: ${result.error}`);
+      logger.error({ sessionId, error: result.error }, 'Failed to restart caller agent');
       await updateSessionStatus(sessionId, "failed", result.error);
       return false;
     }
   } else {
     // User's agent failed - we can't restart it (user manages it)
-    console.error(`[Orchestrator] User's agent failed - cannot restart (user-managed)`);
+    logger.error({ sessionId }, "User's agent failed - cannot restart (user-managed)");
     await updateSessionStatus(
       sessionId,
       "failed",
@@ -293,7 +300,7 @@ export async function restartOnFailure(
 export async function orchestrateSession(
   config: OrchestrationConfig
 ): Promise<OrchestrationResult> {
-  console.log(`[Orchestrator] Orchestrating session: ${config.sessionId}`);
+  logger.info({ sessionId: config.sessionId }, 'Orchestrating session');
 
   // Step 1: Ensure user's agent is connected
   // (User's agent should already be dispatched by this point)
@@ -332,7 +339,7 @@ export async function orchestrateSession(
     };
   }
 
-  console.log(`[Orchestrator] Session successfully orchestrated - both agents ready!`);
+  logger.info({ sessionId: config.sessionId }, 'Session successfully orchestrated - both agents ready!');
 
   return {
     success: true,
@@ -352,7 +359,7 @@ export function startHealthMonitoring(
   config: OrchestrationConfig,
   intervalMs = 5000
 ): () => void {
-  console.log(`[Orchestrator] Starting health monitoring for session ${sessionId}`);
+  logger.info({ sessionId }, 'Starting health monitoring');
 
   let monitoring = true;
   let consecutiveFailures = 0;
@@ -364,7 +371,7 @@ export function startHealthMonitoring(
 
       // Stop monitoring if session ended
       if (!session || session.status === "ended" || session.status === "failed") {
-        console.log(`[Orchestrator] Session ended, stopping health monitoring`);
+        logger.info({ sessionId }, 'Session ended, stopping health monitoring');
         break;
       }
 
@@ -373,16 +380,16 @@ export function startHealthMonitoring(
 
       if (!health.bothReady) {
         consecutiveFailures++;
-        console.warn(
-          `[Orchestrator] Health check failed (${consecutiveFailures}/${maxFailures}):`,
-          {
-            userAgent: health.userAgent.connected,
-            callerAgent: health.callerAgent.connected,
-          }
-        );
+        logger.warn({
+          sessionId,
+          consecutiveFailures,
+          maxFailures,
+          userAgentConnected: health.userAgent.connected,
+          callerAgentConnected: health.callerAgent.connected,
+        }, 'Health check failed');
 
         if (consecutiveFailures >= maxFailures) {
-          console.error(`[Orchestrator] Max failures reached, attempting recovery`);
+          logger.error({ sessionId }, 'Max failures reached, attempting recovery');
 
           // Determine which agent failed
           if (!health.callerAgent.connected) {
@@ -400,7 +407,7 @@ export function startHealthMonitoring(
       } else {
         // Reset failure counter on success
         if (consecutiveFailures > 0) {
-          console.log(`[Orchestrator] Health check recovered`);
+          logger.info({ sessionId }, 'Health check recovered');
           consecutiveFailures = 0;
         }
       }
@@ -408,12 +415,12 @@ export function startHealthMonitoring(
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }
 
-    console.log(`[Orchestrator] Health monitoring stopped for session ${sessionId}`);
+    logger.info({ sessionId }, 'Health monitoring stopped');
   };
 
   // Start monitoring in background
   monitor().catch((error) => {
-    console.error(`[Orchestrator] Health monitoring error:`, error);
+    logger.error({ sessionId, error }, 'Health monitoring error');
   });
 
   // Return cleanup function
