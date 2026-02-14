@@ -911,9 +911,9 @@ async def run_caller_agent_in_room(
                     await asyncio.sleep(POST_SPEAK_COOLDOWN_SEC)  # Buffer for audio pipeline flush
                     listening_enabled.set()  # Re-enable VAD
 
-                    # Report clean LLM text as "caller" turn (not garbled STT)
-                    clean_response = response.replace("[CONVERSATION_END]", "").strip()
-                    await agent.conv_manager.report_turn("caller", clean_response)
+                    # Report turn to API - pass original response so ConversationManager
+                    # can detect [CONVERSATION_END] marker and send isEndMarker: true
+                    await agent.conv_manager.report_turn("caller", response)
 
                     # Check for conversation end marker in streamed response
                     if agent.conv_manager.check_end_marker(response):
