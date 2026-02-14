@@ -1134,13 +1134,16 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agen
         with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
             sample_rate = wav_file.getframerate()
             num_channels = wav_file.getnchannels()
+            sample_width = wav_file.getsampwidth()
             pcm_data = wav_file.readframes(wav_file.getnframes())
+        print(f"[Audio/Debug] WAV chunk: rate={sample_rate}, ch={num_channels}, width={sample_width}, pcm_bytes={len(pcm_data)}")
         samples = np.frombuffer(pcm_data, dtype=np.int16)
         if num_channels == 2:
             samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
     else:
         samples = np.frombuffer(wav_data, dtype=np.int16)
         sample_rate = agent.tts_sample_rate
+        print(f"[Audio/Debug] PCM chunk: {len(wav_data)} bytes, {len(samples)} samples, assumed_rate={sample_rate}")
 
     # Resample with proper anti-aliasing filter (polyphase FIR)
     if sample_rate != target_rate:

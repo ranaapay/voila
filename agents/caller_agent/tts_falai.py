@@ -229,6 +229,10 @@ class FalAITTS:
                                                 first_chunk_time = time.time()
                                                 ttfc_ms = (first_chunk_time - stream_start) * 1000
                                                 print(f"[Latency/TTS] First audio chunk from API: {ttfc_ms:.0f}ms")
+                                                # Log format info for first chunk
+                                                header = audio_bytes[:4].hex() if len(audio_bytes) >= 4 else audio_bytes.hex()
+                                                is_wav = audio_bytes[:4] == b"RIFF"
+                                                print(f"[TTS/Debug] First chunk: {len(audio_bytes)} bytes, header={header}, is_wav={is_wav}, sample_rate={self.last_sample_rate}")
                                             chunk_count += 1
                                             total_bytes += len(audio_bytes)
                                             yield audio_bytes

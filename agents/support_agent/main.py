@@ -601,16 +601,20 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                     if audio_chunk[:4] == b"RIFF":
                         with wave.open(io.BytesIO(audio_chunk), "rb") as wf:
                             src_rate = wf.getframerate()
+                            sw = wf.getsampwidth()
                             pcm = wf.readframes(wf.getnframes())
+                        print(f"[Audio/Debug] WAV chunk: rate={src_rate}, width={sw}, pcm={len(pcm)}B")
                         samples = np.frombuffer(pcm, dtype=np.int16)
                     else:
                         samples = np.frombuffer(audio_chunk, dtype=np.int16)
                         src_rate = TTS_SAMPLE_RATE
+                        print(f"[Audio/Debug] PCM chunk: {len(audio_chunk)}B, {len(samples)} samples, rate={src_rate}")
                     if src_rate != TARGET_RATE:
                         ratio_gcd = gcd(TARGET_RATE, src_rate)
                         up = TARGET_RATE // ratio_gcd
                         down = src_rate // ratio_gcd
                         samples = resample_poly(samples, up, down).astype(np.int16)
+                        print(f"[Audio/Debug] Resampled: {src_rate}→{TARGET_RATE}, up={up} down={down}, out={len(samples)} samples")
                     for i in range(0, len(samples), FRAME_SIZE):
                         chunk = samples[i:i + FRAME_SIZE]
                         if len(chunk) < FRAME_SIZE:
