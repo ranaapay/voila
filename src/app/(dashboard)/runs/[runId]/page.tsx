@@ -61,6 +61,22 @@ export default async function RunDetailPage({
         />
       </div>
 
+      {regression && (
+        <Card className="border-destructive/50 bg-destructive/5 !py-0">
+          <CardContent className="flex items-center gap-3 py-2.5 px-4">
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />
+            <div className="text-sm">
+              <span className="font-medium text-destructive">Regression detected: </span>
+              Score dropped by {Math.abs(regression.delta).toFixed(1)} points from{" "}
+              <Link href={`/runs/${regression.previousRunId}`} className="font-medium underline">
+                {regression.previousRunName}
+              </Link>{" "}
+              ({regression.previousScore.toFixed(1)} → {regression.currentScore.toFixed(1)})
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {isPending && voiceSessions.length === 0 ? (
         <RunPendingOverview
           testRunId={runId}
@@ -113,22 +129,6 @@ export default async function RunDetailPage({
             </GlassCard>
           </div>
         </>
-      )}
-
-      {regression && (
-        <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="flex items-center gap-3 py-4">
-            <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
-            <div className="text-sm">
-              <span className="font-medium text-destructive">Regression detected: </span>
-              Score dropped by {Math.abs(regression.delta).toFixed(1)} points from{" "}
-              <Link href={`/runs/${regression.previousRunId}`} className="font-medium underline">
-                {regression.previousRunName}
-              </Link>{" "}
-              ({regression.previousScore.toFixed(1)} → {regression.currentScore.toFixed(1)})
-            </div>
-          </CardContent>
-        </Card>
       )}
 
       {!isPending && !isRunning && run.conversations.length > 0 && (

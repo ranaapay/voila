@@ -17,23 +17,50 @@ interface ScorePanelProps {
 }
 
 function scoreColor(score: number) {
-  if (score >= 7) return "text-green-500";
+  if (score >= 7) return "text-[#6da39e]";
   if (score >= 4) return "text-yellow-500";
   return "text-red-500";
 }
 
+function scoreBgColor(score: number) {
+  if (score >= 7) return "bg-[#6da39e]/20";
+  if (score >= 4) return "bg-yellow-500/20";
+  return "bg-red-500/20";
+}
+
+function scoreBarColor(score: number) {
+  if (score >= 7) return "bg-[#6da39e]/60";
+  if (score >= 4) return "bg-yellow-500/60";
+  return "bg-red-500/60";
+}
+
 function ScoreItem({ score }: { score: Score }) {
+  const pct = (score.score / score.maxScore) * 100;
+
   return (
-    <div className="space-y-1.5">
-      <div className="lcd-strip">
-        <span className="lcd-strip-label">{score.metricName}</span>
-        <span className={cn("font-semibold tabular-nums", scoreColor(score.score))}>
-          {score.score}
-          <span className="text-[#555] font-normal"> / {score.maxScore}</span>
+    <div className="rounded-lg bg-white/[0.03] border border-white/[0.04] p-3 space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] font-medium text-[#999] tracking-wide uppercase">
+          {score.metricName}
+        </span>
+        <span
+          className={cn(
+            "text-[13px] font-semibold tabular-nums px-2 py-0.5 rounded-md",
+            scoreColor(score.score),
+            scoreBgColor(score.score),
+          )}
+        >
+          {score.score}<span className="text-[#666] font-normal">/{score.maxScore}</span>
         </span>
       </div>
+      <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
+        <div
+          className={cn("h-full rounded-full transition-all", scoreBarColor(score.score))}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
       {score.reasoning && (
-        <p className="text-[11px] text-[#555] leading-relaxed px-2.5">
+        <p className="text-[13px] text-[#aaa] leading-relaxed">
           {score.reasoning}
         </p>
       )}
@@ -60,7 +87,7 @@ export function ScorePanel({ passFail, scores }: ScorePanelProps) {
 
       {hasCategories && voiceScores.length > 0 ? (
         <div className="space-y-5">
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
               Content Scores
             </p>
@@ -69,7 +96,7 @@ export function ScorePanel({ passFail, scores }: ScorePanelProps) {
             ))}
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
               Voice Scores
             </p>
@@ -79,7 +106,7 @@ export function ScorePanel({ passFail, scores }: ScorePanelProps) {
           </div>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {scores.map((score, i) => (
             <ScoreItem key={i} score={score} />
           ))}
