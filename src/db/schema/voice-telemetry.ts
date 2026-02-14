@@ -56,6 +56,16 @@ export interface TurnTelemetry {
   overlapWithPrevMs: number;
   gapFromPrevMs: number;
   wasInterruption: boolean;
+
+  // === Error Tracking ===
+
+  errors?: {
+    stt?: { message: string; code?: string; timestamp: number };
+    llm?: { message: string; code?: string; timestamp: number };
+    tts?: { message: string; code?: string; timestamp: number };
+  };
+  retryCount?: number;
+  retrySucceeded?: boolean;
 }
 
 /**
@@ -93,6 +103,35 @@ export interface SessionTelemetry {
   totalDurationMs: number;
   totalSpeechMs: number;
   totalSilenceMs: number;
+
+  // Error rates
+  totalErrors: number;
+  sttErrorRate: number;    // failed STT calls / total turns
+  llmErrorRate: number;    // failed LLM calls / total turns
+  ttsErrorRate: number;    // failed TTS calls / total turns
+
+  // === Voice Quality Metrics (Phase 2) ===
+
+  // Prosody metrics
+  callerSpeakingRate?: number;  // words per minute
+  agentSpeakingRate?: number;   // words per minute
+  avgPauseDurationMs?: number;  // average pause between turns
+  pauseFrequency?: number;      // pauses per minute
+  longPauseCount?: number;      // pauses > 2 seconds
+
+  // Sentiment (from transcript analysis or Deepgram)
+  callerSentiment?: {
+    positive: number;  // 0-1 score
+    negative: number;  // 0-1 score
+    neutral: number;   // 0-1 score
+    overall: "positive" | "negative" | "neutral";
+  };
+  agentSentiment?: {
+    positive: number;
+    negative: number;
+    neutral: number;
+    overall: "positive" | "negative" | "neutral";
+  };
 }
 
 export const voiceTelemetry = sqliteTable("voice_telemetry", {

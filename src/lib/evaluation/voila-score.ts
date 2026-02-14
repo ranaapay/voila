@@ -104,6 +104,15 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
       totalDurationMs: 0,
       totalSpeechMs: 0,
       totalSilenceMs: 0,
+      totalErrors: 0,
+      sttErrorRate: 0,
+      llmErrorRate: 0,
+      ttsErrorRate: 0,
+      callerSpeakingRate: undefined,
+      agentSpeakingRate: undefined,
+      avgPauseDurationMs: undefined,
+      pauseFrequency: undefined,
+      longPauseCount: undefined,
     };
   }
 
@@ -123,9 +132,41 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
   const callerTurns = turns.filter((t) => t.speaker === "caller").length;
   const agentTurns = turns.filter((t) => t.speaker === "agent").length;
 
+  // Calculate error rates
+  const sttErrors = turns.filter((t) => t.errors?.stt).length;
+  const llmErrors = turns.filter((t) => t.errors?.llm).length;
+  const ttsErrors = turns.filter((t) => t.errors?.tts).length;
+  const totalErrors = sttErrors + llmErrors + ttsErrors;
+
   const n = turns.length;
   const lastTurn = turns[turns.length - 1];
   const totalDurationMs = Math.max(lastTurn.playbackEndMs, lastTurn.vadEndMs);
+
+  // === Calculate prosody metrics ===
+
+  // Speaking rate (words per minute) by speaker
+  const callerWords = turns
+    .filter((t) => t.speaker === "caller")
+    .reduce((sum, t) => sum + (t.transcript?.split(/\s+/).filter(Boolean).length ?? 0), 0);
+  const agentWords = turns
+    .filter((t) => t.speaker === "agent")
+    .reduce((sum, t) => sum + (t.responseText?.split(/\s+/).filter(Boolean).length ?? 0), 0);
+
+  const callerSpeechTimeMin = turns
+    .filter((t) => t.speaker === "caller")
+    .reduce((sum, t) => sum + t.speechDurationMs, 0) / 60000; // Convert ms to minutes
+  const agentSpeechTimeMin = turns
+    .filter((t) => t.speaker === "agent")
+    .reduce((sum, t) => sum + t.speechDurationMs, 0) / 60000;
+
+  const callerSpeakingRate = callerSpeechTimeMin > 0 ? Math.round(callerWords / callerSpeechTimeMin) : undefined;
+  const agentSpeakingRate = agentSpeechTimeMin > 0 ? Math.round(agentWords / agentSpeechTimeMin) : undefined;
+
+  // Pause analysis (gaps between turns)
+  const gaps = turns.map((t) => t.gapFromPrevMs).filter((g) => g > 0);
+  const avgPauseDurationMs = gaps.length > 0 ? Math.round(gaps.reduce((s, g) => s + g, 0) / gaps.length) : undefined;
+  const pauseFrequency = totalDurationMs > 0 ? Math.round((gaps.length / (totalDurationMs / 60000)) * 10) / 10 : undefined; // pauses per minute
+  const longPauseCount = gaps.filter((g) => g > 2000).length; // pauses > 2 seconds
 
   return {
     avgResponseMs: Math.round(totalResponse / n),
@@ -148,6 +189,16 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
     totalDurationMs,
     totalSpeechMs,
     totalSilenceMs: totalDurationMs - totalSpeechMs,
+    totalErrors,
+    sttErrorRate: sttErrors / n,
+    llmErrorRate: llmErrors / n,
+    ttsErrorRate: ttsErrors / n,
+    // Prosody metrics
+    callerSpeakingRate,
+    agentSpeakingRate,
+    avgPauseDurationMs,
+    pauseFrequency,
+    longPauseCount,
   };
 }
 

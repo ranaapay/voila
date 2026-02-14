@@ -13,8 +13,7 @@ Supports two modes:
 - Worker mode: python main.py start (registers with LiveKit, receives dispatched jobs)
 """
 
-# Early startup print for debugging
-print("[ResponderAgent] Module loading...")
+# Early startup print for debugging (replaced with structured logging after imports)
 
 import asyncio
 import argparse
@@ -48,7 +47,15 @@ from shared.constants import (
     SILERO_ACTIVATION_THRESHOLD,
 )
 from shared.turn_manager import TurnManager
+from shared.logger import configure_logging, get_logger
 from caller_agent.tts_falai import FalAITTS
+
+# Configure structured logging
+configure_logging(service_name="voila-support")
+logger = get_logger(__name__)
+
+# Log module loaded
+logger.info("module_loaded", service="voila-support")
 
 
 # Load environment variables from project root
@@ -57,6 +64,51 @@ load_dotenv(os.path.join(project_root, ".env.local"))
 load_dotenv(os.path.join(project_root, ".env"))
 
 POST_SPEAK_COOLDOWN_SEC = 0.2
+
+# Retry configuration
+MAX_RETRIES = 2  # Total attempts = MAX_RETRIES + 1 (initial attempt)
+RETRY_DELAY_MS = 500  # Initial delay in milliseconds
+RETRY_BACKOFF_MULTIPLIER = 2  # Exponential backoff multiplier
+
+
+async def retry_with_backoff(func, max_retries=MAX_RETRIES, initial_delay_ms=RETRY_DELAY_MS, operation_name="operation"):
+    """
+    Retry a coroutine function with exponential backoff.
+
+    Args:
+        func: Async callable to retry
+        max_retries: Maximum number of retry attempts (not including initial attempt)
+        initial_delay_ms: Initial delay in milliseconds before first retry
+        operation_name: Name of operation for logging
+
+    Returns:
+        Result of successful function call
+
+    Raises:
+        Last exception if all retries exhausted
+    """
+    last_exception = None
+    delay_ms = initial_delay_ms
+
+    for attempt in range(max_retries + 1):  # +1 for initial attempt
+        try:
+            result = await func()
+            if attempt > 0:
+                logger.info("retry_succeeded", operation=operation_name, attempt=attempt)
+            return result
+        except Exception as e:
+            last_exception = e
+
+            if attempt < max_retries:
+                logger.warn("retry_attempt", operation=operation_name, attempt=attempt + 1,
+                           max_retries=max_retries, delay_ms=delay_ms, error=str(e))
+                await asyncio.sleep(delay_ms / 1000.0)
+                delay_ms *= RETRY_BACKOFF_MULTIPLIER
+            else:
+                logger.error("retry_exhausted", operation=operation_name, attempts=attempt + 1,
+                           error=str(e))
+
+    raise last_exception
 
 
 class ResponderAgent:
@@ -520,12 +572,13 @@ async def report_telemetry(session_id: str, api_url: str, turn_data: dict, http_
                 timeout=10.0,
             )
             if response.status_code != 200:
-                print(f"[ResponderAgent] Telemetry report failed: {response.status_code}")
+                logger.error("telemetry_report_failed", session_id=session_id,
+                           status_code=response.status_code)
         finally:
             if not http_client:
                 await client.aclose()
     except Exception as e:
-        print(f"[ResponderAgent] Failed to report telemetry: {e}")
+        logger.error("telemetry_report_error", session_id=session_id, error=str(e))
 
 
 def sanitize_for_voice(text: str, max_sentences: int | None = None, max_chars: int = 220) -> str:
@@ -909,10 +962,16 @@ async def run_responder_agent_in_room(
 
                 combined = bytes(speech_frame.data)
                 speech_sample_rate = speech_frame.sample_rate
-                print(f"[ResponderAgent] Transcribing {len(combined)} bytes at {speech_sample_rate}Hz")
+                logger.info("transcribing_audio", session_id=session_id, turn_index=turn_index,
+                           audio_bytes=len(combined), sample_rate=speech_sample_rate)
+
+                # Initialize error tracking for this turn
+                stt_error = None
+                llm_error = None
+                tts_error = None
 
                 stt_start_ts = time.time()
-                print(f"[Latency/STT] Starting transcription...")
+                logger.info("stt_starting", session_id=session_id, turn_index=turn_index)
                 # Build context from recent conversation for better STT accuracy
                 if len(agent.conversation_history) > 1:
                     stt_context = " ".join(
@@ -922,10 +981,38 @@ async def run_responder_agent_in_room(
                 else:
                     # First STT call — use scenario context for proper noun recognition
                     stt_context = scenario_context
-                caller_text = await agent.transcribe(combined, speech_sample_rate, context=stt_context)
-                stt_end_ts = time.time()
-                stt_total_ms = (stt_end_ts - stt_start_ts) * 1000
-                print(f"[Latency/STT] Complete: {stt_total_ms:.0f}ms | Result: '{caller_text[:50] if caller_text else 'EMPTY'}...'")
+
+                # Wrap STT call with retry logic
+                caller_text = ""
+                stt_retry_count = 0
+                stt_retry_succeeded = False
+                try:
+                    async def stt_call():
+                        return await agent.transcribe(combined, speech_sample_rate, context=stt_context)
+
+                    caller_text = await retry_with_backoff(
+                        stt_call,
+                        max_retries=MAX_RETRIES,
+                        operation_name=f"stt_turn_{turn_index}"
+                    )
+
+                    stt_end_ts = time.time()
+                    stt_total_ms = (stt_end_ts - stt_start_ts) * 1000
+                    logger.info("stt_complete", session_id=session_id, turn_index=turn_index,
+                               latency_ms=round(stt_total_ms), text_length=len(caller_text) if caller_text else 0)
+
+                except Exception as e:
+                    stt_end_ts = time.time()
+                    stt_total_ms = (stt_end_ts - stt_start_ts) * 1000
+                    logger.error("stt_failed_all_retries", session_id=session_id, turn_index=turn_index,
+                                error=str(e), latency_ms=round(stt_total_ms))
+                    stt_error = {
+                        "message": str(e),
+                        "code": getattr(e, "status_code", None),
+                        "timestamp": round(time.time() * 1000)
+                    }
+                    stt_retry_count = MAX_RETRIES + 1
+                    caller_text = ""  # Continue with empty transcript
 
                 if caller_text:
                     caller_text = await agent.correct_stt(caller_text, stt_context)
@@ -946,27 +1033,64 @@ async def run_responder_agent_in_room(
                     llm_start_ts = time.time()
                     listening_enabled.clear()  # Mute VAD while speaking
 
-                    print(f"[Latency] === Turn Response Pipeline Starting ===")
+                    logger.info("response_pipeline_starting", session_id=session_id, turn_index=turn_index)
                     try:
                         await room.local_participant.publish_data(b"RESPONDER_SPEAKING")
                     except Exception:
                         pass
 
-                    response = await stream_response_and_speak(agent, audio_source, caller_text)
+                    # Wrap LLM/TTS with retry logic
+                    response = ""
+                    llm_retry_count = 0
+                    llm_retry_succeeded = False
+                    try:
+                        async def llm_tts_call():
+                            return await stream_response_and_speak(agent, audio_source, caller_text)
 
-                    llm_end_ts = agent.last_llm_end_ts or time.time()
-                    tts_start_ts = agent.last_tts_start_ts or llm_start_ts
-                    tts_first_chunk_ts = agent.last_tts_first_chunk_ts or tts_start_ts
-                    tts_end_ts = agent.last_tts_end_ts or time.time()
-                    if turn_index == 0:
-                        first_chunk_delay_ms = (tts_first_chunk_ts - tts_start_ts) * 1000
-                        if first_chunk_delay_ms > 2000:
-                            print(
-                                f"[ResponderAgent] Warning: first-turn TTS first chunk slow ({first_chunk_delay_ms:.0f}ms)"
-                            )
-                    total_response_ms = (tts_end_ts - llm_start_ts) * 1000
-                    print(f"[Latency] === Response Complete: {total_response_ms:.0f}ms ===")
-                    print(f"[ResponderAgent] Responding: {response}")
+                        response = await retry_with_backoff(
+                            llm_tts_call,
+                            max_retries=MAX_RETRIES,
+                            operation_name=f"llm_tts_turn_{turn_index}"
+                        )
+
+                        llm_end_ts = agent.last_llm_end_ts or time.time()
+                        tts_start_ts = agent.last_tts_start_ts or llm_start_ts
+                        tts_first_chunk_ts = agent.last_tts_first_chunk_ts or tts_start_ts
+                        tts_end_ts = agent.last_tts_end_ts or time.time()
+                        if turn_index == 0:
+                            first_chunk_delay_ms = (tts_first_chunk_ts - tts_start_ts) * 1000
+                            if first_chunk_delay_ms > 2000:
+                                logger.warn("slow_first_tts_chunk", session_id=session_id,
+                                           delay_ms=round(first_chunk_delay_ms))
+                        total_response_ms = (tts_end_ts - llm_start_ts) * 1000
+                        logger.info("response_complete", session_id=session_id, turn_index=turn_index,
+                                   total_latency_ms=round(total_response_ms), response_length=len(response))
+                        logger.info("agent_responding", session_id=session_id, turn_index=turn_index, text=response[:100])
+
+                    except Exception as e:
+                        llm_end_ts = time.time()
+                        tts_start_ts = llm_start_ts
+                        tts_first_chunk_ts = llm_start_ts
+                        tts_end_ts = time.time()
+                        total_response_ms = (tts_end_ts - llm_start_ts) * 1000
+                        logger.error("llm_tts_failed_all_retries", session_id=session_id, turn_index=turn_index,
+                                    error=str(e), latency_ms=round(total_response_ms))
+                        # Determine if it's LLM or TTS error based on exception message
+                        error_str = str(e).lower()
+                        if "llm" in error_str or "openrouter" in error_str or "groq" in error_str or "model" in error_str:
+                            llm_error = {
+                                "message": str(e),
+                                "code": getattr(e, "status_code", None),
+                                "timestamp": round(time.time() * 1000)
+                            }
+                        else:
+                            tts_error = {
+                                "message": str(e),
+                                "code": getattr(e, "status_code", None),
+                                "timestamp": round(time.time() * 1000)
+                            }
+                        llm_retry_count = MAX_RETRIES + 1
+                        response = ""  # Empty response on failure
                     turn_manager.on_self_speech_end()
                     try:
                         await room.local_participant.publish_data(b"RESPONDER_TURN_DONE")
@@ -997,7 +1121,8 @@ async def run_responder_agent_in_room(
                     playback_end_ms = tts_end_ms
                     total_response_ms = max(0.0, tts_first_ms - vad_end_ms)
 
-                    await report_telemetry(session_id, config["voila_api_url"], {
+                    # Build telemetry dict
+                    telemetry_dict = {
                         "turnIndex": turn_index,
                         "speaker": "agent",
                         "reportedBy": "agent",
@@ -1026,7 +1151,26 @@ async def run_responder_agent_in_room(
                         "overlapWithPrevMs": 0,
                         "gapFromPrevMs": 0,
                         "wasInterruption": False,
-                    }, http_client=agent.http_client)
+                    }
+
+                    # Add errors to telemetry if any occurred
+                    if stt_error or llm_error or tts_error:
+                        telemetry_dict["errors"] = {}
+                        if stt_error:
+                            telemetry_dict["errors"]["stt"] = stt_error
+                        if llm_error:
+                            telemetry_dict["errors"]["llm"] = llm_error
+                        if tts_error:
+                            telemetry_dict["errors"]["tts"] = tts_error
+
+                    # Add retry information if retries occurred
+                    total_retries = stt_retry_count + llm_retry_count
+                    if total_retries > 0:
+                        telemetry_dict["retryCount"] = total_retries
+                        # Success if we have response despite retries (partial recovery)
+                        telemetry_dict["retrySucceeded"] = bool(caller_text) or bool(response)
+
+                    await report_telemetry(session_id, config["voila_api_url"], telemetry_dict, http_client=agent.http_client)
                     turn_index += 1
                     prev_turn_end_ms = playback_end_ms
 

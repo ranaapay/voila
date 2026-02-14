@@ -182,6 +182,28 @@ export function AnalysisPanel({
     },
   ];
 
+  // VOICE QUALITY (Prosody Metrics)
+  const voiceQualityMetrics: Metric[] = [
+    {
+      label: "Caller Speaking Rate",
+      value: st?.callerSpeakingRate ? `${st.callerSpeakingRate} WPM` : null,
+    },
+    {
+      label: "Agent Speaking Rate",
+      value: st?.agentSpeakingRate ? `${st.agentSpeakingRate} WPM` : null,
+    },
+    {
+      label: "Avg Pause",
+      value: st?.avgPauseDurationMs ? `${st.avgPauseDurationMs}ms` : null,
+    },
+    {
+      label: "Pause Frequency",
+      value: st?.pauseFrequency ? `${st.pauseFrequency}/min` : null,
+    },
+  ];
+
+  const hasVoiceQuality = voiceQualityMetrics.some((m) => m.value !== null);
+
   return (
     <div className="glass-bezel space-y-4">
       <div className="flex items-center justify-between">
@@ -195,6 +217,9 @@ export function AnalysisPanel({
         <MetricGrid label="Speech" metrics={speechMetrics} />
         <MetricGrid label="Quality" metrics={qualityMetrics} />
         <MetricGrid label="Interruptions" metrics={interruptionMetrics} />
+        {hasVoiceQuality && (
+          <MetricGrid label="Voice Quality" metrics={voiceQualityMetrics} />
+        )}
       </div>
     </div>
   );

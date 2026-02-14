@@ -3,6 +3,7 @@ import { livekitSessions } from "@/db/schema/livekit-sessions";
 import { testRuns } from "@/db/schema";
 import type { LiveTranscriptTurn } from "@/db/schema/livekit-sessions";
 import { eq, inArray } from "drizzle-orm";
+import { createModuleLogger } from "@/lib/logging/logger";
 import {
   createRoom,
   deleteRoom,
@@ -15,6 +16,8 @@ import {
 import { stopEgress } from "@/lib/livekit/egress-client";
 import type { LiveKitSessionStatus } from "@/lib/livekit/types";
 import { spawnCallerAgent, killCallerAgent, spawnSupportAgent, killSupportAgent, getSpawnMode } from "./caller-agent-spawner";
+
+const logger = createModuleLogger('SessionManager');
 
 export interface CreateSessionParams {
   testRunId: string;
@@ -54,17 +57,16 @@ export async function createSession(
   const sessionId = crypto.randomUUID();
   const roomName = generateRoomName(sessionId);
 
-  console.log(`[SessionManager] Creating session ${sessionId} for scenario ${params.scenarioId}`);
-  console.log(`[SessionManager] Room name: ${roomName}`);
+  logger.info({ sessionId, scenarioId: params.scenarioId, roomName }, 'Creating session');
 
   // Create the LiveKit room
   let roomSid: string;
   try {
     const roomResult = await createRoom(roomName);
     roomSid = roomResult.roomSid;
-    console.log(`[SessionManager] Room created with SID: ${roomSid}`);
+    logger.info({ sessionId, roomName, roomSid }, 'Room created');
   } catch (error) {
-    console.error(`[SessionManager] Failed to create room:`, error);
+    logger.error({ sessionId, roomName, error }, 'Failed to create room');
     throw error;
   }
 
@@ -96,7 +98,7 @@ export async function createSession(
     .returning();
 
   // Spawn RESPONDER agent first (call center representative / agent under test)
-  console.log(`[SessionManager] Spawning responder agent for session ${sessionId}`);
+  logger.info({ sessionId }, 'Spawning responder agent');
   const responderSpawnResult = await spawnSupportAgent({
     sessionId,
     roomName,
@@ -104,7 +106,7 @@ export async function createSession(
   });
 
   if (!responderSpawnResult.spawned) {
-    console.error(`[SessionManager] Failed to spawn responder agent: ${responderSpawnResult.error}`);
+    logger.error({ sessionId, error: responderSpawnResult.error }, 'Failed to spawn responder agent');
     await db
       .update(livekitSessions)
       .set({
@@ -127,7 +129,7 @@ export async function createSession(
     };
   }
 
-  console.log(`[SessionManager] Responder agent spawned: ${responderSpawnResult.processId}`);
+  logger.info({ sessionId, processId: responderSpawnResult.processId }, 'Responder agent spawned');
 
   // Small delay to let responder agent connect first
   // Worker mode: agents are already running, dispatch is instant - shorter delay
@@ -136,7 +138,7 @@ export async function createSession(
   await new Promise((resolve) => setTimeout(resolve, delayMs));
 
   // Spawn CALLER agent (Voila test caller - scenario-based)
-  console.log(`[SessionManager] Spawning caller agent for session ${sessionId}`);
+  logger.info({ sessionId }, 'Spawning caller agent');
   const callerSpawnResult = await spawnCallerAgent({
     sessionId,
     roomName,
@@ -144,7 +146,7 @@ export async function createSession(
   });
 
   if (!callerSpawnResult.spawned) {
-    console.error(`[SessionManager] Failed to spawn caller: ${callerSpawnResult.error}`);
+    logger.error({ sessionId, error: callerSpawnResult.error }, 'Failed to spawn caller');
 
     // Kill the responder agent since caller failed
     await killSupportAgent(sessionId);
@@ -159,7 +161,7 @@ export async function createSession(
       })
       .where(eq(livekitSessions.id, sessionId));
   } else {
-    console.log(`[SessionManager] Caller agent spawned: ${callerSpawnResult.processId}`);
+    logger.info({ sessionId, processId: callerSpawnResult.processId }, 'Caller agent spawned');
 
     // Update session - both agents spawned successfully
     await db
@@ -316,11 +318,11 @@ export async function cleanupSession(sessionId: string): Promise<void> {
 
   // Kill caller agent process first
   if (session.callerAgentProcessId) {
-    console.log(`[Session] Killing caller agent: ${session.callerAgentProcessId}`);
+    logger.info({ sessionId, processId: session.callerAgentProcessId }, 'Killing caller agent');
     try {
       await killCallerAgent(sessionId);
     } catch (error) {
-      console.warn(`[Session] Failed to kill caller agent:`, error);
+      logger.warn({ sessionId, processId: session.callerAgentProcessId, error }, 'Failed to kill caller agent');
     }
   }
 
@@ -329,10 +331,10 @@ export async function cleanupSession(sessionId: string): Promise<void> {
   for (const egressId of egressIds) {
     try {
       await stopEgress(egressId);
-      console.log(`[Session] Stopped egress: ${egressId}`);
+      logger.info({ sessionId, egressId }, 'Stopped egress');
     } catch (error) {
       // Egress may have already stopped
-      console.warn(`[Session] Failed to stop egress ${egressId}:`, error);
+      logger.warn({ sessionId, egressId, error }, 'Failed to stop egress');
     }
   }
 
@@ -347,7 +349,7 @@ export async function cleanupSession(sessionId: string): Promise<void> {
   try {
     await deleteRoom(session.roomName);
   } catch (error) {
-    console.error(`Failed to delete room ${session.roomName}:`, error);
+    logger.error({ sessionId, roomName: session.roomName, error }, 'Failed to delete room');
   }
 }
 

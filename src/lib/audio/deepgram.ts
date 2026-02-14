@@ -36,6 +36,7 @@ export async function transcribeAudio(
     punctuate: true,
     utterances: true,
     smart_format: true,
+    sentiment: true, // Enable sentiment analysis
     mimetype,
   });
 
@@ -72,6 +73,18 @@ export async function transcribeAudio(
     transcript: u.transcript,
   }));
 
+  // Parse sentiment data if available (from sentiments or segments)
+  const rawSentiments = result.results?.sentiments?.segments ?? [];
+  const sentiments: DeepgramResult["sentiments"] = Array.isArray(rawSentiments)
+    ? rawSentiments.map((s: any) => ({
+        speaker: s.speaker ?? 0,
+        start: s.start ?? 0,
+        end: s.end ?? 0,
+        sentiment: (s.sentiment ?? "neutral") as "positive" | "negative" | "neutral",
+        sentimentScore: s.sentiment_score ?? 0,
+      }))
+    : undefined;
+
   const durationSeconds =
     result.metadata?.duration ?? result.results?.channels?.[0]?.alternatives?.[0]?.words?.slice(-1)[0]?.end ?? 0;
 
@@ -79,5 +92,6 @@ export async function transcribeAudio(
     words,
     utterances,
     durationSeconds,
+    sentiments: sentiments && sentiments.length > 0 ? sentiments : undefined,
   };
 }

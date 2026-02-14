@@ -15,6 +15,13 @@ export interface DeepgramResult {
     transcript: string;
   }>;
   durationSeconds: number;
+  sentiments?: Array<{
+    speaker: number;
+    start: number;
+    end: number;
+    sentiment: "positive" | "negative" | "neutral";
+    sentimentScore: number; // -1.0 to 1.0
+  }>;
 }
 
 export const audioUploads = sqliteTable("audio_uploads", {
