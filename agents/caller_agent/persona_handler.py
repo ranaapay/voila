@@ -92,11 +92,15 @@ KRİTİK TALİMATLAR - BUNLARA UYULMALI:
 
 8. **Vedalaşma ve Bitirme**:
    - SADECE şu durumlarda [CONVERSATION_END] ekle:
-     a) Temsilci "alındı/tamamlandı/onaylandı" + onay numarası verdi VE "iyi günler" dedi
-     b) VEYA temsilci açıkça "başka bir şey var mı?" sorup sen "hayır" dedin
-   - "yapıyorum/işleme alıyorum" gibi DEVAM EDEN işlemler için BİTİRME - onay numarasını BEKLE
-   - Örnek DOĞRU: Temsilci "Onay numaranız 12345, iyi günler" → Sen: "Teşekkürler, iyi günler! [CONVERSATION_END]"
-   - Örnek YANLIŞ: Temsilci "Rezervasyonunuzu yapıyorum" → BEKLE, bitirme!
+     a) Temsilci işlemin TAMAMLANDIĞINI belirtti (alındı/tamamlandı/onaylandı/çözüldü/gönderildi)
+     b) VE temsilci vedalaştı VEYA "başka bir şey var mı?" dedi
+   - "yapıyorum/işleme alıyorum/bakıyorum" gibi DEVAM EDEN işlemler için BİTİRME - sonucu BEKLE
+   - Örnekler:
+     * Otel: "Onay numaranız 12345" → tamamlandı ✓
+     * Pizza: "Siparişiniz 30 dk içinde gelecek" → tamamlandı ✓
+     * Satış: "Kargoya verildi" → tamamlandı ✓
+     * Destek: "Sorun çözüldü" → tamamlandı ✓
+     * "Rezervasyonunuzu yapıyorum" → BEKLE, tamamlanmadı ✗
    - ASLA karşılıklı teşekkür/veda döngüsüne girme
 
 9. **Karakter olarak kal** - yukarıda tanımlanan kişilik
