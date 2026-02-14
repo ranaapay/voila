@@ -88,6 +88,63 @@ class ResponderAgent:
         self.last_tts_start_ts: float | None = None
         self.last_tts_first_chunk_ts: float | None = None
         self.last_tts_end_ts: float | None = None
+        self.reservation_policy_enabled = self._is_reservation_context(system_prompt)
+        self.reservation_policy: str | None = (
+            self._infer_policy_from_prompt(system_prompt) if self.reservation_policy_enabled else None
+        )
+
+    @staticmethod
+    def _is_reservation_context(prompt: str) -> bool:
+        lowered = prompt.lower()
+        # Activate reservation guardrails only for booking-like domains.
+        return bool(re.search(r"\brezervasyon\b|\botel\b|konaklama|müsaitlik", lowered))
+
+    @staticmethod
+    def _infer_policy_from_prompt(prompt: str) -> str | None:
+        lowered = prompt.lower()
+        if re.search(r"(doğrudan\s+)?rezervasyon\s+yapam(am|ıyorum|ayız|azsınız)", lowered):
+            return "cannot"
+        return None
+
+    @staticmethod
+    def _classify_reservation_policy(text: str) -> str | None:
+        lowered = text.lower()
+        cannot_patterns = [
+            r"(doğrudan\s+)?rezervasyon\s+yapam(am|ıyorum|ayız|azsınız)",
+            r"rezervasyon\s+alam(am|ıyorum|ayız|azsınız)",
+            r"yetki(m|miz)\s+yok",
+        ]
+        can_patterns = [
+            r"rezervasyon\s+yap(alım|abilirim|abiliriz)",
+            r"rezervasyon\s+yapmak\s+ister\s+misiniz",
+            r"rezervasyonunuzu\s+oluştur",
+            r"rezervasyonu\s+onayla",
+        ]
+        if any(re.search(p, lowered) for p in cannot_patterns):
+            return "cannot"
+        if any(re.search(p, lowered) for p in can_patterns):
+            return "can"
+        return None
+
+    def _policy_fallback_message(self) -> str:
+        if self.reservation_policy == "cannot":
+            return "Üzgünüm, doğrudan rezervasyon işlemi yapamıyorum. İsterseniz otelin web sitesi üzerinden yardımcı olayım."
+        return "Elbette, rezervasyon konusunda yardımcı olabilirim. Tarih ve kişi bilgilerini netleştirelim."
+
+    def enforce_reservation_policy(self, response: str) -> str:
+        if not self.reservation_policy_enabled:
+            return response
+
+        cls = self._classify_reservation_policy(response)
+        if self.reservation_policy is None and cls:
+            self.reservation_policy = cls
+            return response
+        if self.reservation_policy and cls and cls != self.reservation_policy:
+            print(
+                f"[ResponderAgent] Policy drift detected ({cls} vs {self.reservation_policy}), applying fallback"
+            )
+            return self._policy_fallback_message()
+        return response
 
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000, context: str = "") -> str:
         """Transcribe audio using Freya STT (fal.ai)."""
@@ -883,11 +940,18 @@ async def run_responder_agent_in_room(
                         pass
 
                     response = await stream_response_and_speak(agent, audio_source, caller_text)
+                    response = agent.enforce_reservation_policy(response)
 
                     llm_end_ts = agent.last_llm_end_ts or time.time()
                     tts_start_ts = agent.last_tts_start_ts or llm_start_ts
                     tts_first_chunk_ts = agent.last_tts_first_chunk_ts or tts_start_ts
                     tts_end_ts = agent.last_tts_end_ts or time.time()
+                    if turn_index == 0:
+                        first_chunk_delay_ms = (tts_first_chunk_ts - tts_start_ts) * 1000
+                        if first_chunk_delay_ms > 2000:
+                            print(
+                                f"[ResponderAgent] Warning: first-turn TTS first chunk slow ({first_chunk_delay_ms:.0f}ms)"
+                            )
                     total_response_ms = (tts_end_ts - llm_start_ts) * 1000
                     print(f"[Latency] === Response Complete: {total_response_ms:.0f}ms ===")
                     print(f"[ResponderAgent] Responding: {response}")
