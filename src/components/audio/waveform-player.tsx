@@ -62,9 +62,17 @@ function createSpeakerRenderFunction(
 
     ctx.clearRect(0, 0, width, height);
 
+    // Manually normalize peaks since WaveSurfer doesn't normalize for custom renderFunction
+    let maxPeak = 0;
+    for (let i = 0; i < len; i++) {
+      const v = Math.abs(Number(channel[i]) || 0);
+      if (v > maxPeak) maxPeak = v;
+    }
+    const scale = maxPeak > 0 ? 1 / maxPeak : 1;
+
     for (let x = 0; x < width; x += step) {
       const idx = Math.floor((x / width) * len);
-      const peak = Math.abs(Number(channel[idx]) || 0);
+      const peak = Math.abs(Number(channel[idx]) || 0) * scale;
       const barH = Math.max(1, peak * halfH);
 
       const timeMs = (x / width) * totalDurationMs;
