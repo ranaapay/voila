@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useCallback, useEffect, useState } from "react";
-import WaveSurfer from "wavesurfer.js";
+import type WaveSurferType from "wavesurfer.js";
 import type { TurnTelemetry } from "@/db/schema/voice-telemetry";
 
 interface WaveformPlayerProps {
@@ -99,7 +99,7 @@ export function WaveformPlayer({
   totalDurationMs,
 }: WaveformPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const wavesurferRef = useRef<WaveSurfer | null>(null);
+  const wavesurferRef = useRef<WaveSurferType | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -110,39 +110,45 @@ export function WaveformPlayer({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const baseOptions = {
-      container: containerRef.current,
-      url: audioUrl,
-      cursorColor: "#ff3333",
-      cursorWidth: 2,
-      height: 48,
-      normalize: true,
-      dragToSeek: true,
-    };
+    let ws: WaveSurferType | null = null;
 
-    const ws = hasTurns
-      ? WaveSurfer.create({
-          ...baseOptions,
-          renderFunction: createSpeakerRenderFunction(turns, totalDurationMs),
-        })
-      : WaveSurfer.create({
-          ...baseOptions,
-          waveColor: "rgba(255, 255, 255, 0.2)",
-          progressColor: "rgba(255, 255, 255, 0.55)",
-          barWidth: BAR_WIDTH,
-          barGap: BAR_GAP,
-          barRadius: BAR_RADIUS,
-        });
+    import("wavesurfer.js").then(({ default: WaveSurfer }) => {
+      if (!containerRef.current) return;
 
-    ws.on("ready", () => setDuration(ws.getDuration()));
-    ws.on("play", () => setIsPlaying(true));
-    ws.on("pause", () => setIsPlaying(false));
-    ws.on("timeupdate", (time) => setCurrentTime(time));
+      const baseOptions = {
+        container: containerRef.current,
+        url: audioUrl,
+        cursorColor: "#ff3333",
+        cursorWidth: 2,
+        height: 48,
+        normalize: true,
+        dragToSeek: true,
+      };
 
-    wavesurferRef.current = ws;
+      ws = hasTurns
+        ? WaveSurfer.create({
+            ...baseOptions,
+            renderFunction: createSpeakerRenderFunction(turns!, totalDurationMs!),
+          })
+        : WaveSurfer.create({
+            ...baseOptions,
+            waveColor: "rgba(255, 255, 255, 0.2)",
+            progressColor: "rgba(255, 255, 255, 0.55)",
+            barWidth: BAR_WIDTH,
+            barGap: BAR_GAP,
+            barRadius: BAR_RADIUS,
+          });
+
+      ws.on("ready", () => setDuration(ws!.getDuration()));
+      ws.on("play", () => setIsPlaying(true));
+      ws.on("pause", () => setIsPlaying(false));
+      ws.on("timeupdate", (time) => setCurrentTime(time));
+
+      wavesurferRef.current = ws;
+    });
 
     return () => {
-      ws.destroy();
+      ws?.destroy();
     };
   }, [audioUrl, hasTurns, turns, totalDurationMs]);
 
