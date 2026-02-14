@@ -96,12 +96,6 @@ export async function startVoiceTest(
     throw new Error(`Test run not found: ${params.testRunId}`);
   }
 
-  if (run.mode !== "voice") {
-    throw new Error(
-      `Test run ${params.testRunId} is not in voice mode (mode: ${run.mode})`
-    );
-  }
-
   // Create the session
   const sessionResult = await createSession(params);
 

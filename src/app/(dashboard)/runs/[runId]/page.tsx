@@ -27,11 +27,10 @@ export default async function RunDetailPage({
 
   const isRunning = run.status === "running";
   const isPending = run.status === "pending";
-  const isVoiceRun = run.mode === "voice";
   const regression = run.status === "completed" ? await getRunRegression(runId) : null;
 
-  // Fetch voice sessions for voice runs
-  const voiceSessions = isVoiceRun ? await getSessionsForTestRun(runId) : [];
+  // Fetch voice sessions
+  const voiceSessions = await getSessionsForTestRun(runId);
 
   // Get scenarios for this run
   const runScenarios = run.testRunScenarios
@@ -44,10 +43,7 @@ export default async function RunDetailPage({
         <div>
           <h1 className="text-3xl font-light tracking-tight text-[#E0E0E0]">{run.name}</h1>
           <p className="mt-2 text-[#666]">
-            {isVoiceRun
-              ? <>Testing: {run.livekitAgentName ?? "Unknown agent"} | Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})</>
-              : <>Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})</>
-            }
+            Persona: {run.agent?.name ?? "Unknown"} ({run.agent?.model})
           </p>
         </div>
         <LedIndicator
@@ -65,7 +61,7 @@ export default async function RunDetailPage({
       </div>
 
       {/* Voice test content */}
-      {isVoiceRun && (isPending || isRunning) && (
+      {(isPending || isRunning) && (
         <VoiceRunContent
           testRunId={runId}
           agentId={run.agentId}
@@ -110,9 +106,8 @@ export default async function RunDetailPage({
         </Card>
       )}
 
-      {run.status === "completed" && (
-        <>
-          <div className="grid gap-4 md:grid-cols-4">
+      <>
+        <div className="grid gap-4 md:grid-cols-4">
             <GlassCard className="!p-0 !min-h-0 overflow-hidden">
               <LcdPanel className="!rounded-2xl p-5">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/70">Aggregate Score</span>
@@ -141,25 +136,24 @@ export default async function RunDetailPage({
             </GlassCard>
           </div>
 
-          {run.conversations.length > 0 && (
-            <ConversationTable
-              runId={runId}
-              conversations={run.conversations.map((convo) => {
-                const evaluation = convo.evaluations[0];
-                return {
-                  id: convo.id,
-                  status: convo.status,
-                  turnCount: convo.turnCount,
-                  scenarioId: convo.scenarioId,
-                  scenarioName: convo.scenario?.name ?? "Unknown",
-                  overallScore: evaluation?.overallScore ?? null,
-                  passFail: evaluation?.passFail ?? null,
-                };
-              })}
-            />
-          )}
-        </>
-      )}
+        {run.conversations.length > 0 && (
+          <ConversationTable
+            runId={runId}
+            conversations={run.conversations.map((convo) => {
+              const evaluation = convo.evaluations[0];
+              return {
+                id: convo.id,
+                status: convo.status,
+                turnCount: convo.turnCount,
+                scenarioId: convo.scenarioId,
+                scenarioName: convo.scenario?.name ?? "Unknown",
+                overallScore: evaluation?.overallScore ?? null,
+                passFail: evaluation?.passFail ?? null,
+              };
+            })}
+          />
+        )}
+      </>
     </div>
   );
 }
