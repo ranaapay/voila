@@ -2,12 +2,9 @@
 
 import { useRef, useCallback, useEffect, useState } from "react";
 import type WaveSurferType from "wavesurfer.js";
-import type { TurnTelemetry } from "@/db/schema/voice-telemetry";
 
 interface WaveformPlayerProps {
   audioUrl: string;
-  turns?: TurnTelemetry[];
-  totalDurationMs?: number;
 }
 
 function formatTime(seconds: number) {
@@ -21,22 +18,7 @@ const BAR_WIDTH = 3;
 const BAR_GAP = 2;
 const BAR_RADIUS = 2;
 
-function getSpeakerAtTime(
-  timeMs: number,
-  turns: TurnTelemetry[],
-): "caller" | "agent" | null {
-  for (const turn of turns) {
-    if (timeMs >= turn.vadStartMs && timeMs <= turn.vadEndMs) {
-      return turn.speaker as "caller" | "agent";
-    }
-  }
-  return null;
-}
-
-function createSpeakerRenderFunction(
-  turns: TurnTelemetry[],
-  totalDurationMs: number,
-) {
+function createSpeakerRenderFunction() {
   return (
     peaks: (Float32Array | number[])[],
     ctx: CanvasRenderingContext2D,
@@ -49,14 +31,8 @@ function createSpeakerRenderFunction(
     const step = BAR_WIDTH + BAR_GAP;
     const halfH = height / 2;
 
-    // Wave canvas = dimmer (unplayed), progress canvas = brighter (played)
-    const callerColor = isProgress
-      ? "rgba(96, 165, 250, 0.85)"
-      : "rgba(96, 165, 250, 0.35)";
-    const agentColor = isProgress
-      ? "rgba(74, 222, 128, 0.85)"
-      : "rgba(74, 222, 128, 0.35)";
-    const silenceColor = isProgress
+    // Single color for all waveform bars
+    const waveColor = isProgress
       ? "rgba(255, 255, 255, 0.55)"
       : "rgba(255, 255, 255, 0.15)";
 
@@ -80,16 +56,7 @@ function createSpeakerRenderFunction(
       peak *= scale;
       const barH = Math.max(1, peak * halfH);
 
-      const timeMs = (x / width) * totalDurationMs;
-      const speaker = getSpeakerAtTime(timeMs, turns);
-
-      if (speaker === "caller") {
-        ctx.fillStyle = callerColor;
-      } else if (speaker === "agent") {
-        ctx.fillStyle = agentColor;
-      } else {
-        ctx.fillStyle = silenceColor;
-      }
+      ctx.fillStyle = waveColor;
 
       ctx.beginPath();
       ctx.roundRect(x, halfH - barH, BAR_WIDTH, barH * 2, BAR_RADIUS);
@@ -100,17 +67,12 @@ function createSpeakerRenderFunction(
 
 export function WaveformPlayer({
   audioUrl,
-  turns,
-  totalDurationMs,
 }: WaveformPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wavesurferRef = useRef<WaveSurferType | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-
-  const hasTurns =
-    turns && turns.length > 0 && totalDurationMs && totalDurationMs > 0;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -130,19 +92,10 @@ export function WaveformPlayer({
         dragToSeek: true,
       };
 
-      ws = hasTurns
-        ? WaveSurfer.create({
-            ...baseOptions,
-            renderFunction: createSpeakerRenderFunction(turns!, totalDurationMs!),
-          })
-        : WaveSurfer.create({
-            ...baseOptions,
-            waveColor: "rgba(255, 255, 255, 0.2)",
-            progressColor: "rgba(255, 255, 255, 0.55)",
-            barWidth: BAR_WIDTH,
-            barGap: BAR_GAP,
-            barRadius: BAR_RADIUS,
-          });
+      ws = WaveSurfer.create({
+        ...baseOptions,
+        renderFunction: createSpeakerRenderFunction(),
+      });
 
       ws.on("ready", () => setDuration(ws!.getDuration()));
       ws.on("play", () => setIsPlaying(true));
@@ -155,7 +108,7 @@ export function WaveformPlayer({
     return () => {
       ws?.destroy();
     };
-  }, [audioUrl, hasTurns, turns, totalDurationMs]);
+  }, [audioUrl]);
 
   const handlePlayPause = useCallback(() => {
     wavesurferRef.current?.playPause();
@@ -205,26 +158,6 @@ export function WaveformPlayer({
         </span>
       </div>
 
-      {/* Legend */}
-      {hasTurns && (
-        <div className="flex items-center gap-4 text-[10px] ml-[44px]">
-          <div className="flex items-center gap-1.5">
-            <div
-              className="led led-active !bg-blue-500"
-              style={{ boxShadow: "0 0 8px rgba(59, 130, 246, 0.6)" }}
-            />
-            <span className="text-[#666] font-semibold tracking-[0.5px]">
-              CALLER
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <div className="led led-active" />
-            <span className="text-[#666] font-semibold tracking-[0.5px]">
-              AGENT
-            </span>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
