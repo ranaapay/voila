@@ -32,16 +32,31 @@ interface Metric {
 }
 
 function MetricGrid({ label, metrics }: { label: string; metrics: Metric[] }) {
+  const hasAnyValue = metrics.some((m) => m.value !== null);
+  if (!hasAnyValue) return null;
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <span className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
         {label}
       </span>
-      <div className="grid grid-cols-2 gap-1.5">
+      <div className="flex flex-col gap-px rounded-md overflow-hidden">
         {metrics.map((m) => (
-          <div key={m.label} className="lcd-strip">
-            <span className="lcd-strip-label">{m.label}</span>
-            <span className={cn("font-semibold tabular-nums", m.colorClass)}>
+          <div
+            key={m.label}
+            className="flex items-center justify-between bg-black/30 px-3 py-1.5 border border-white/[0.03]"
+          >
+            <span className="text-[10px] uppercase tracking-wider text-[#555]">
+              {m.label}
+            </span>
+            <span
+              className={cn(
+                "text-[13px] font-semibold tabular-nums",
+                m.value === null
+                  ? "text-[#333]"
+                  : m.colorClass || "text-[#999]"
+              )}
+            >
               {m.value ?? "\u2014"}
             </span>
           </div>
