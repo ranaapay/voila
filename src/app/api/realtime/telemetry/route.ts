@@ -21,6 +21,16 @@ export async function POST(request: NextRequest) {
       agentSessionStart?: number;
     };
 
+    // Debug logging
+    console.log("[Telemetry] Received:", {
+      sessionId,
+      agentId,
+      agentSessionStart,
+      hasTurnData: !!turnData,
+      turnIndex: turnData?.turnIndex,
+      speaker: turnData?.speaker,
+    });
+
     if (!sessionId) {
       return NextResponse.json(
         { error: "sessionId is required" },
@@ -49,11 +59,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, id: record.id });
     }
 
-    // Subsequent agent - normalize timestamps to session zero
+    // Determine session start reference (use earliest session_start as zero point)
+    let sessionZero = existing.sessionStartReference as number | null;
+
+    // If we have a new agentSessionStart, check if it's earlier than current reference
+    if (agentSessionStart) {
+      if (!sessionZero || agentSessionStart < sessionZero) {
+        // This agent started earlier - it should be the new reference
+        console.log("[Telemetry] Updating session start reference to earlier agent:", {
+          oldReference: sessionZero,
+          newReference: agentSessionStart,
+          agentId,
+        });
+        sessionZero = agentSessionStart;
+      }
+    }
+
+    // Normalize timestamps to session zero
     let normalizedTurn = turnData;
 
-    if (turnData && agentSessionStart && existing.sessionStartReference) {
-      const sessionZero = existing.sessionStartReference as number;
+    if (turnData && agentSessionStart && sessionZero) {
       const timeOffset = (agentSessionStart - sessionZero) * 1000;  // Convert to ms
 
       // Adjust all timestamps by the offset
@@ -75,18 +100,58 @@ export async function POST(request: NextRequest) {
     }
 
     // Update existing record
-    const existingTurns = (existing.turnTelemetry as TurnTelemetry[]) ?? [];
+    let existingTurns = (existing.turnTelemetry as TurnTelemetry[]) ?? [];
+
+    // If session zero changed to an earlier time, re-normalize ALL existing turns
+    if (sessionZero && sessionZero !== existing.sessionStartReference && existing.sessionStartReference) {
+      const oldZero = existing.sessionStartReference as number;
+      const offsetChange = (oldZero - sessionZero) * 1000;  // How much earlier the new zero is
+
+      console.log("[Telemetry] Re-normalizing all existing turns with new session start:", {
+        oldZero,
+        newZero: sessionZero,
+        offsetChange,
+      });
+
+      existingTurns = existingTurns.map((turn) => ({
+        ...turn,
+        vadStartMs: turn.vadStartMs + offsetChange,
+        vadEndMs: turn.vadEndMs + offsetChange,
+        sttStartMs: turn.sttStartMs + offsetChange,
+        sttEndMs: turn.sttEndMs + offsetChange,
+        llmStartMs: turn.llmStartMs + offsetChange,
+        llmFirstTokenMs: turn.llmFirstTokenMs + offsetChange,
+        llmEndMs: turn.llmEndMs + offsetChange,
+        ttsStartMs: turn.ttsStartMs + offsetChange,
+        ttsFirstChunkMs: turn.ttsFirstChunkMs + offsetChange,
+        ttsEndMs: turn.ttsEndMs + offsetChange,
+        playbackStartMs: turn.playbackStartMs + offsetChange,
+        playbackEndMs: turn.playbackEndMs + offsetChange,
+      }));
+    }
+
     const updatedTurns = normalizedTurn
       ? [...existingTurns, normalizedTurn]
       : existingTurns;
 
+    const updateFields: Record<string, any> = {
+      turnTelemetry: updatedTurns,
+      updatedAt: new Date(),
+    };
+
+    if (sessionData !== undefined) {
+      updateFields.sessionTelemetry = sessionData;
+    }
+
+    // Update session start reference if we found an earlier one
+    if (sessionZero && sessionZero !== existing.sessionStartReference) {
+      updateFields.sessionStartReference = sessionZero;
+      updateFields.sessionStartAgent = agentId;
+    }
+
     const [record] = await db
       .update(voiceTelemetry)
-      .set({
-        turnTelemetry: updatedTurns,
-        ...(sessionData !== undefined && { sessionTelemetry: sessionData }),
-        updatedAt: new Date(),
-      })
+      .set(updateFields)
       .where(eq(voiceTelemetry.id, existing.id))
       .returning({ id: voiceTelemetry.id });
 

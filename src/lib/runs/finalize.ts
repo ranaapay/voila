@@ -75,7 +75,7 @@ export async function finalizeTestRun(testRunId: string): Promise<void> {
     scores.length > 1 && aggregateScore != null
       ? Math.sqrt(
           scores.reduce((sum, s) => sum + (s - aggregateScore) ** 2, 0) /
-            scores.length
+            (scores.length - 1)
         )
       : null;
 

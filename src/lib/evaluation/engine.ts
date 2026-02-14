@@ -227,8 +227,11 @@ export async function evaluateConversation(params: {
 
   const scores = [...contentScores, ...voiceScores];
 
-  // Include all scores in normalization - 0s contribute 0 naturally
-  const normalizedScores = scores.map((s) => (s.score / s.maxScore) * 10);
+  // Exclude failed evaluations (score=0) from the average.
+  // 0 is a sentinel for "evaluation failed", not a valid score
+  // (valid scores are clamped to [1, scoreRange]).
+  const validScores = scores.filter((s) => s.score > 0);
+  const normalizedScores = validScores.map((s) => (s.score / s.maxScore) * 10);
   const overallScore = normalizedScores.length > 0
     ? normalizedScores.reduce((sum, s) => sum + s, 0) / normalizedScores.length
     : 0;

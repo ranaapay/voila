@@ -109,14 +109,22 @@ export function renderPrompt(
 }
 
 /**
- * Extract the first integer from LLM judge output, clamp to 0-10, default 5 on failure.
+ * Extract the first integer from LLM judge output, clamp to 0-10.
+ * Returns 0 on parse failure (making failures visible as bad scores rather than
+ * silently passing as mediocre).
  */
 export function parseJudgeScore(text: string): number {
   const trimmed = text.trim();
-  if (!trimmed) return 5;
+  if (!trimmed) {
+    console.warn("[parseJudgeScore] Empty response from judge, defaulting to 0");
+    return 0;
+  }
 
   const match = trimmed.match(/-?\d+/);
-  if (!match) return 5;
+  if (!match) {
+    console.warn(`[parseJudgeScore] Could not parse score from: "${trimmed.slice(0, 100)}", defaulting to 0`);
+    return 0;
+  }
 
   const num = parseInt(match[0], 10);
   return Math.max(0, Math.min(10, num));

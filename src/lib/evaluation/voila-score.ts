@@ -40,19 +40,22 @@ export function calculateSpeedScore(avgResponseMs: number): number {
 
 
 /**
- * Naturalness score with stricter overlap penalties for Turkish conversation.
- * Overlap is very disruptive in voice conversation.
+ * Naturalness score with overlap and gap penalties for Turkish conversation.
+ * Overlap is disruptive in voice conversation.
  * Ideal gap: 300-700ms (Turkish conversation pace)
  */
 export function calculateNaturalnessScore(totalOverlapMs: number, avgGapMs: number): number {
-  // Exponential overlap penalty (overlap is very disruptive)
-  // 1000ms = 20pts, 2000ms = 50pts, 3000ms = 80pts, 5000ms = 100pts (fail)
+  // Exponential overlap penalty: (totalOverlapMs / 500) ^ 1.5, capped at 80
+  // Approximate penalties:
+  //   500ms  → ~1pt    1000ms → ~3pts    2000ms → ~8pts
+  //   3000ms → ~15pts  5000ms → ~32pts   9300ms+ → 80pts (cap)
   const overlapPenalty = totalOverlapMs > 0
     ? Math.min(80, Math.pow(totalOverlapMs / 500, 1.5))
     : 0;
 
   // Gap penalty: ideal 300-700ms (Turkish conversation pace)
   // Only penalize if too long (>700ms) or too short (<300ms)
+  // Max gap penalty: 20pts
   const idealGap = 500;
   const gapDeviation = Math.abs(avgGapMs - idealGap);
   const gapPenalty = gapDeviation > 200

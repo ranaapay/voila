@@ -16,25 +16,31 @@ interface ScorePanelProps {
   scores: Score[];
 }
 
-function scoreColor(score: number) {
-  if (score >= 7) return "text-[#6da39e]";
-  if (score >= 4) return "text-yellow-500";
+/** Normalize score to 0-10 scale for consistent color thresholds */
+function normalized(score: number, maxScore: number) {
+  return maxScore > 0 ? (score / maxScore) * 10 : 0;
+}
+
+function scoreColor(n: number) {
+  if (n >= 7) return "text-[#6da39e]";
+  if (n >= 4) return "text-yellow-500";
   return "text-red-500";
 }
 
-function scoreBgColor(score: number) {
-  if (score >= 7) return "bg-[#6da39e]/20";
-  if (score >= 4) return "bg-yellow-500/20";
+function scoreBgColor(n: number) {
+  if (n >= 7) return "bg-[#6da39e]/20";
+  if (n >= 4) return "bg-yellow-500/20";
   return "bg-red-500/20";
 }
 
-function scoreBarColor(score: number) {
-  if (score >= 7) return "bg-[#6da39e]/60";
-  if (score >= 4) return "bg-yellow-500/60";
+function scoreBarColor(n: number) {
+  if (n >= 7) return "bg-[#6da39e]/60";
+  if (n >= 4) return "bg-yellow-500/60";
   return "bg-red-500/60";
 }
 
 function ScoreItem({ score }: { score: Score }) {
+  const n = normalized(score.score, score.maxScore);
   const pct = (score.score / score.maxScore) * 100;
 
   return (
@@ -46,8 +52,8 @@ function ScoreItem({ score }: { score: Score }) {
         <span
           className={cn(
             "text-[13px] font-semibold tabular-nums px-2 py-0.5 rounded-md",
-            scoreColor(score.score),
-            scoreBgColor(score.score),
+            scoreColor(n),
+            scoreBgColor(n),
           )}
         >
           {score.score}<span className="text-[#666] font-normal">/{score.maxScore}</span>
@@ -55,7 +61,7 @@ function ScoreItem({ score }: { score: Score }) {
       </div>
       <div className="h-1 rounded-full bg-white/[0.06] overflow-hidden">
         <div
-          className={cn("h-full rounded-full transition-all", scoreBarColor(score.score))}
+          className={cn("h-full rounded-full transition-all", scoreBarColor(n))}
           style={{ width: `${pct}%` }}
         />
       </div>
