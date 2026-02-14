@@ -97,7 +97,7 @@ class FalAITTS:
             "input": text,
             "voice": self.voice,  # alloy, zeynep, ali
             "response_format": "pcm",
-            "speed": 0.95,  # Slightly slower for more natural speech
+            "speed": 1.0,
         }
 
     async def synthesize(self, text: str) -> bytes:

@@ -30,8 +30,6 @@ from difflib import SequenceMatcher
 from typing import Optional
 
 import numpy as np
-from scipy.signal import resample_poly
-from math import gcd
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
@@ -385,7 +383,7 @@ class ResponderAgent:
         def _validate(corrected: str) -> str | None:
             if not corrected or len(corrected) < 3:
                 return None
-            if len(corrected) > len(raw_text) * 3 + 20:
+            if len(corrected) > len(raw_text) * 1.8 + 20:
                 print(f"[ResponderAgent] STT correction too long ({len(corrected)} vs {len(raw_text)}), discarding")
                 return None
             for prefix in ["Düzeltilmiş metin:", "Düzeltme:", "Düzelt:", "STT:"]:
@@ -397,7 +395,7 @@ class ResponderAgent:
                 return None
             if len(raw_text) >= 25:
                 similarity = SequenceMatcher(None, raw_text.lower(), corrected.lower()).ratio()
-                if similarity < 0.30:
+                if similarity < 0.50:
                     print(f"[ResponderAgent] STT correction similarity too low ({similarity:.2f}), discarding")
                     return None
             return corrected
@@ -559,8 +557,8 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
     agent.last_tts_first_chunk_ts = None
     agent.last_tts_end_ts = None
 
-    TARGET_RATE = LIVEKIT_SAMPLE_RATE
-    FRAME_SIZE = int(TARGET_RATE * 0.02)  # 960 samples = 20ms at 48kHz
+    TARGET_RATE = TTS_SAMPLE_RATE  # 16kHz — push native TTS rate, let LiveKit resample
+    FRAME_SIZE = int(TARGET_RATE * 0.02)  # 320 samples = 20ms at 16kHz
 
     async def llm_producer():
         nonlocal full_response
@@ -568,10 +566,10 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
         async for token in agent.stream_llm_response(caller_message):
             full_response += token
             sentence_buf += token
-            # Split on sentence boundaries only
-            should_split = re.search(r'[.!?]\s', sentence_buf)
+            # Split on sentence boundaries and commas for shorter first chunks
+            should_split = re.search(r'[.!?,;]\s', sentence_buf)
             if should_split:
-                match = list(re.finditer(r'[.!?]\s', sentence_buf))
+                match = list(re.finditer(r'[.!?,;]\s', sentence_buf))
                 if match:
                     last = match[-1]
                     sentence = sentence_buf[:last.end()].strip()
@@ -598,23 +596,13 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                 if agent.last_tts_first_chunk_ts is None:
                     agent.last_tts_first_chunk_ts = time.time()
                 try:
+                    # TTS returns 16kHz PCM — push directly at native rate (no resampling)
                     if audio_chunk[:4] == b"RIFF":
                         with wave.open(io.BytesIO(audio_chunk), "rb") as wf:
-                            src_rate = wf.getframerate()
-                            sw = wf.getsampwidth()
                             pcm = wf.readframes(wf.getnframes())
-                        print(f"[Audio/Debug] WAV chunk: rate={src_rate}, width={sw}, pcm={len(pcm)}B")
                         samples = np.frombuffer(pcm, dtype=np.int16)
                     else:
                         samples = np.frombuffer(audio_chunk, dtype=np.int16)
-                        src_rate = TTS_SAMPLE_RATE
-                        print(f"[Audio/Debug] PCM chunk: {len(audio_chunk)}B, {len(samples)} samples, rate={src_rate}")
-                    if src_rate != TARGET_RATE:
-                        ratio_gcd = gcd(TARGET_RATE, src_rate)
-                        up = TARGET_RATE // ratio_gcd
-                        down = src_rate // ratio_gcd
-                        samples = resample_poly(samples, up, down).astype(np.int16)
-                        print(f"[Audio/Debug] Resampled: {src_rate}→{TARGET_RATE}, up={up} down={down}, out={len(samples)} samples")
                     for i in range(0, len(samples), FRAME_SIZE):
                         chunk = samples[i:i + FRAME_SIZE]
                         if len(chunk) < FRAME_SIZE:
@@ -792,7 +780,7 @@ async def run_responder_agent_in_room(
                 print(f"[ResponderAgent] Found existing caller audio track from {participant.identity}")
 
     # Set up audio source for publishing
-    audio_source = rtc.AudioSource(sample_rate=LIVEKIT_SAMPLE_RATE, num_channels=1)
+    audio_source = rtc.AudioSource(sample_rate=TTS_SAMPLE_RATE, num_channels=1)  # 16kHz native TTS rate — let LiveKit handle resampling
     track = rtc.LocalAudioTrack.create_audio_track("support-audio", audio_source)
     options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await room.local_participant.publish_track(track, options)
