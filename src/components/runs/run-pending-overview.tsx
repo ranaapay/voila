@@ -28,6 +28,8 @@ export function RunPendingOverview({
     setError(null);
 
     try {
+      // Create sessions for all scenarios — createSession already spawns both agents
+      // and moves the session to "connecting", so no separate /start call is needed.
       for (const scenario of scenarios) {
         const createRes = await fetch("/api/realtime/sessions/create", {
           method: "POST",
@@ -38,17 +40,6 @@ export function RunPendingOverview({
         if (!createRes.ok) {
           const data = await createRes.json();
           throw new Error(data.error || `Failed to create session for "${scenario.name}"`);
-        }
-
-        const { sessionId } = await createRes.json();
-
-        const startRes = await fetch(`/api/realtime/sessions/${sessionId}/start`, {
-          method: "POST",
-        });
-
-        if (!startRes.ok) {
-          const data = await startRes.json();
-          throw new Error(data.error || `Failed to start session for "${scenario.name}"`);
         }
       }
 

@@ -175,9 +175,12 @@ function SessionCard({
   return (
     <GlassCard className="!p-0 !min-h-0 overflow-hidden">
       {/* Collapsed header */}
-      <button
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.02]"
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpanded(!expanded); }}
+        className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.02] cursor-pointer"
       >
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-[#666] shrink-0" />
@@ -218,7 +221,7 @@ function SessionCard({
         )}
 
         <LedIndicator status={sessionStatusToLed[status]} />
-      </button>
+      </div>
 
       {/* Expanded content */}
       {expanded && (
