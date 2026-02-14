@@ -1,6 +1,6 @@
 # Voila Next.js App - Fly.io Configuration
 app = "voila-nextjs"
-primary_region = "ams"
+primary_region = "iad"
 
 [build]
 

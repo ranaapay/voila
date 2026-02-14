@@ -1,6 +1,6 @@
 # Voila Support Agent Worker - Fly.io Configuration
 app = "voila-support-worker"
-primary_region = "ams"
+primary_region = "iad"
 
 [build]
 

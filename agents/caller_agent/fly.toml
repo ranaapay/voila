@@ -1,6 +1,6 @@
 # Voila Caller Agent Worker - Fly.io Configuration
 app = "voila-caller-worker"
-primary_region = "ams"
+primary_region = "iad"
 
 [build]
 

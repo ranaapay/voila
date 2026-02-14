@@ -1,8 +1,12 @@
 """Manage conversation state and report turns to Voila."""
 
+import asyncio
 import httpx
 from dataclasses import dataclass, field
 from typing import List, Literal
+
+REPORT_TIMEOUT_SEC = 10.0
+REPORT_MAX_ATTEMPTS = 2
 
 
 @dataclass
@@ -73,31 +77,52 @@ class ConversationManager:
         # Report to API
         url = f"{self.api_url}/api/realtime/agent/transcript"
 
-        client = self.http_client or httpx.AsyncClient(timeout=30.0)
+        client = self.http_client or httpx.AsyncClient(timeout=REPORT_TIMEOUT_SEC)
         try:
-            response = await client.post(
-                url,
-                json={
-                    "sessionId": self.session_id,
-                    "role": role,
-                    "content": clean_content,
-                    "isEndMarker": is_end_marker,
-                },
-                timeout=30.0,
-            )
+            result: dict | None = None
+            for attempt in range(1, REPORT_MAX_ATTEMPTS + 1):
+                try:
+                    response = await client.post(
+                        url,
+                        json={
+                            "sessionId": self.session_id,
+                            "role": role,
+                            "content": clean_content,
+                            "isEndMarker": is_end_marker,
+                        },
+                        timeout=REPORT_TIMEOUT_SEC,
+                    )
 
-            # If session already ended or failed, gracefully stop
-            if response.status_code == 400:
-                error_data = response.json()
-                error_msg = error_data.get("error", "").lower()
-                if "already ended" in error_msg or "already failed" in error_msg:
-                    self.ended = True
-                    self.end_reason = "session_already_ended"
-                    print(f"[ConversationManager] Session already ended/failed, stopping")
-                    return {"status": "ended", "endReason": "session_already_ended"}
+                    # If session already ended or failed, gracefully stop
+                    if response.status_code == 400:
+                        error_data = response.json()
+                        error_msg = error_data.get("error", "").lower()
+                        if "already ended" in error_msg or "already failed" in error_msg:
+                            self.ended = True
+                            self.end_reason = "session_already_ended"
+                            print("[ConversationManager] Session already ended/failed, stopping")
+                            return {"status": "ended", "endReason": "session_already_ended"}
 
-            response.raise_for_status()
-            result = response.json()
+                    response.raise_for_status()
+                    result = response.json()
+                    break
+                except (httpx.TimeoutException, httpx.RequestError) as e:
+                    if attempt < REPORT_MAX_ATTEMPTS:
+                        print(
+                            f"[ConversationManager] report_turn attempt {attempt}/{REPORT_MAX_ATTEMPTS} failed: {e}"
+                        )
+                        await asyncio.sleep(0.2 * attempt)
+                        continue
+                    print(
+                        f"[ConversationManager] report_turn failed after {REPORT_MAX_ATTEMPTS} attempts: {e}"
+                    )
+                    return {"status": "active", "reportError": "network_timeout"}
+                except Exception as e:
+                    print(f"[ConversationManager] report_turn failed (non-fatal): {e}")
+                    return {"status": "active", "reportError": "unexpected_error"}
+
+            if result is None:
+                return {"status": "active", "reportError": "empty_result"}
         finally:
             if not self.http_client:
                 await client.aclose()
