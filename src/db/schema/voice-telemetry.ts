@@ -132,6 +132,64 @@ export interface SessionTelemetry {
     neutral: number;
     overall: "positive" | "negative" | "neutral";
   };
+
+  // === Per-Speaker Metrics (FIX 2: Complete Per-Speaker Analysis) ===
+
+  // Timing - Per-Speaker Response Times
+  callerAvgResponseMs?: number;
+  callerP50ResponseMs?: number;
+  callerP95ResponseMs?: number;
+  callerMaxResponseMs?: number;
+  callerMinResponseMs?: number;
+  callerAvgSttMs?: number;
+
+  agentAvgResponseMs?: number;
+  agentP50ResponseMs?: number;
+  agentP95ResponseMs?: number;
+  agentMaxResponseMs?: number;
+  agentMinResponseMs?: number;
+  agentAvgSttMs?: number;
+  agentAvgLlmMs?: number;      // Agent only
+  agentAvgLlmTtftMs?: number;  // Agent only
+  agentAvgTtsMs?: number;      // Agent only
+
+  // Speech - Per-Speaker Durations
+  callerSpeechMs?: number;
+  callerSilenceMs?: number;
+  callerAvgTurnDurationMs?: number;
+
+  agentSpeechMs?: number;
+  agentSilenceMs?: number;
+  agentAvgTurnDurationMs?: number;
+
+  // Quality - Per-Speaker Confidence
+  callerAvgConfidence?: number;
+  callerLowConfidenceWordRatio?: number;
+
+  agentAvgConfidence?: number;
+  agentLowConfidenceWordRatio?: number;
+
+  // Interruptions - Per-Speaker Overlap
+  callerInterruptedCount?: number;      // Times caller was cut off
+  callerInterruptionCount?: number;     // Times caller interrupted agent
+  callerInitiatedOverlapMs?: number;
+  callerInitiatedOverlapCount?: number;
+  callerInterruptionRate?: number;
+
+  agentInterruptedCount?: number;       // Times agent was cut off
+  agentInterruptionCount?: number;      // Times agent interrupted caller
+  agentInitiatedOverlapMs?: number;
+  agentInitiatedOverlapCount?: number;
+  agentInterruptionRate?: number;
+
+  // Voice Quality - Per-Speaker Pauses
+  callerAvgPauseDurationMs?: number;
+  callerPauseFrequency?: number;
+  callerLongPauseCount?: number;
+
+  agentAvgPauseDurationMs?: number;
+  agentPauseFrequency?: number;
+  agentLongPauseCount?: number;
 }
 
 export const voiceTelemetry = sqliteTable("voice_telemetry", {

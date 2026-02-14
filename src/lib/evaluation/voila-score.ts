@@ -173,6 +173,134 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
   const pauseFrequency = totalDurationMs > 0 ? Math.round((gaps.length / (totalDurationMs / 60000)) * 10) / 10 : undefined; // pauses per minute
   const longPauseCount = gaps.filter((g) => g > 2000).length; // pauses > 2 seconds
 
+  // === PER-SPEAKER METRICS (FIX 2) ===
+
+  // Filter turns by speaker
+  const callerTurnData = turns.filter((t) => t.speaker === "caller");
+  const agentTurnData = turns.filter((t) => t.speaker === "agent");
+
+  // 1. PER-SPEAKER TIMING
+  const callerResponseTimes = callerTurnData.map((t) => t.totalResponseMs).sort((a, b) => a - b);
+  const callerAvgResponseMs = callerTurnData.length > 0
+    ? Math.round(callerResponseTimes.reduce((s, v) => s + v, 0) / callerTurnData.length)
+    : undefined;
+  const callerP50ResponseMs = callerTurnData.length > 0 ? Math.round(percentile(callerResponseTimes, 50)) : undefined;
+  const callerP95ResponseMs = callerTurnData.length > 0 ? Math.round(percentile(callerResponseTimes, 95)) : undefined;
+  const callerMaxResponseMs = callerTurnData.length > 0 ? callerResponseTimes[callerResponseTimes.length - 1] : undefined;
+  const callerMinResponseMs = callerTurnData.length > 0 ? callerResponseTimes[0] : undefined;
+  const callerAvgSttMs = callerTurnData.length > 0
+    ? Math.round(callerTurnData.reduce((s, t) => s + t.sttLatencyMs, 0) / callerTurnData.length)
+    : undefined;
+
+  const agentResponseTimes = agentTurnData.map((t) => t.totalResponseMs).sort((a, b) => a - b);
+  const agentAvgResponseMs = agentTurnData.length > 0
+    ? Math.round(agentResponseTimes.reduce((s, v) => s + v, 0) / agentTurnData.length)
+    : undefined;
+  const agentP50ResponseMs = agentTurnData.length > 0 ? Math.round(percentile(agentResponseTimes, 50)) : undefined;
+  const agentP95ResponseMs = agentTurnData.length > 0 ? Math.round(percentile(agentResponseTimes, 95)) : undefined;
+  const agentMaxResponseMs = agentTurnData.length > 0 ? agentResponseTimes[agentResponseTimes.length - 1] : undefined;
+  const agentMinResponseMs = agentTurnData.length > 0 ? agentResponseTimes[0] : undefined;
+  const agentAvgSttMs = agentTurnData.length > 0
+    ? Math.round(agentTurnData.reduce((s, t) => s + t.sttLatencyMs, 0) / agentTurnData.length)
+    : undefined;
+  const agentAvgLlmMs = agentTurnData.length > 0
+    ? Math.round(agentTurnData.reduce((s, t) => s + t.llmLatencyMs, 0) / agentTurnData.length)
+    : undefined;
+  const agentAvgLlmTtftMs = agentTurnData.length > 0
+    ? Math.round(agentTurnData.reduce((s, t) => s + t.llmTtftMs, 0) / agentTurnData.length)
+    : undefined;
+  const agentAvgTtsMs = agentTurnData.length > 0
+    ? Math.round(agentTurnData.reduce((s, t) => s + t.ttsLatencyMs, 0) / agentTurnData.length)
+    : undefined;
+
+  // 2. PER-SPEAKER SPEECH
+  const callerSpeechMs = callerTurnData.reduce((s, t) => s + t.speechDurationMs, 0);
+  const agentSpeechMs = agentTurnData.reduce((s, t) => s + t.speechDurationMs, 0);
+  const callerSilenceMs = totalDurationMs - callerSpeechMs - agentSpeechMs;
+  const agentSilenceMs = callerSilenceMs; // Silence is shared
+  const callerAvgTurnDurationMs = callerTurnData.length > 0
+    ? Math.round(callerSpeechMs / callerTurnData.length)
+    : undefined;
+  const agentAvgTurnDurationMs = agentTurnData.length > 0
+    ? Math.round(agentSpeechMs / agentTurnData.length)
+    : undefined;
+
+  // 3. PER-SPEAKER QUALITY
+  const callerConfidenceSum = callerTurnData.reduce((s, t) => s + t.transcriptConfidence, 0);
+  const callerAvgConfidence = callerTurnData.length > 0
+    ? callerConfidenceSum / callerTurnData.length
+    : undefined;
+  const agentConfidenceSum = agentTurnData.reduce((s, t) => s + t.transcriptConfidence, 0);
+  const agentAvgConfidence = agentTurnData.length > 0
+    ? agentConfidenceSum / agentTurnData.length
+    : undefined;
+  const callerLowConfidenceWordRatio = callerAvgConfidence && callerAvgConfidence < 0.7 ? 1.0 - callerAvgConfidence : undefined;
+  const agentLowConfidenceWordRatio = agentAvgConfidence && agentAvgConfidence < 0.7 ? 1.0 - agentAvgConfidence : undefined;
+
+  // 4. PER-SPEAKER INTERRUPTIONS
+  let callerInterruptedCount = 0;
+  let agentInterruptedCount = 0;
+  let callerInterruptionCount = 0;
+  let agentInterruptionCount = 0;
+  let callerInitiatedOverlapMs = 0;
+  let agentInitiatedOverlapMs = 0;
+  let callerInitiatedOverlapCount = 0;
+  let agentInitiatedOverlapCount = 0;
+
+  for (let i = 1; i < turns.length; i++) {
+    const turn = turns[i];
+    if (turn.overlapWithPrevMs > 0) {
+      if (turn.speaker === "caller") {
+        callerInitiatedOverlapMs += turn.overlapWithPrevMs;
+        callerInitiatedOverlapCount++;
+      } else {
+        agentInitiatedOverlapMs += turn.overlapWithPrevMs;
+        agentInitiatedOverlapCount++;
+      }
+    }
+    if (turn.wasInterruption) {
+      if (turn.speaker === "caller") {
+        callerInterruptionCount++;
+        agentInterruptedCount++;
+      } else {
+        agentInterruptionCount++;
+        callerInterruptedCount++;
+      }
+    }
+  }
+
+  const callerInterruptionRate = callerTurnData.length > 0
+    ? callerInterruptionCount / callerTurnData.length
+    : undefined;
+  const agentInterruptionRate = agentTurnData.length > 0
+    ? agentInterruptionCount / agentTurnData.length
+    : undefined;
+
+  // 5. PER-SPEAKER VOICE QUALITY (PAUSES)
+  const callerGaps = turns
+    .filter((t, i) => i > 0 && turns[i - 1].speaker === "caller")
+    .map((t) => t.gapFromPrevMs)
+    .filter((g) => g > 0);
+  const callerAvgPauseDurationMs = callerGaps.length > 0
+    ? Math.round(callerGaps.reduce((s, g) => s + g, 0) / callerGaps.length)
+    : undefined;
+  const callerPauseFrequency = totalDurationMs > 0 && callerGaps.length > 0
+    ? Math.round((callerGaps.length / (totalDurationMs / 60000)) * 10) / 10
+    : undefined;
+  const callerLongPauseCount = callerGaps.filter((g) => g > 2000).length;
+
+  const agentGaps = turns
+    .filter((t, i) => i > 0 && turns[i - 1].speaker === "agent")
+    .map((t) => t.gapFromPrevMs)
+    .filter((g) => g > 0);
+  const agentAvgPauseDurationMs = agentGaps.length > 0
+    ? Math.round(agentGaps.reduce((s, g) => s + g, 0) / agentGaps.length)
+    : undefined;
+  const agentPauseFrequency = totalDurationMs > 0 && agentGaps.length > 0
+    ? Math.round((agentGaps.length / (totalDurationMs / 60000)) * 10) / 10
+    : undefined;
+  const agentLongPauseCount = agentGaps.filter((g) => g > 2000).length;
+
   return {
     avgResponseMs: Math.round(totalResponse / n),
     p50ResponseMs: Math.round(percentile(responseTimes, 50)),
@@ -204,6 +332,52 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
     avgPauseDurationMs,
     pauseFrequency,
     longPauseCount,
+    // Per-speaker timing
+    callerAvgResponseMs,
+    callerP50ResponseMs,
+    callerP95ResponseMs,
+    callerMaxResponseMs,
+    callerMinResponseMs,
+    callerAvgSttMs,
+    agentAvgResponseMs,
+    agentP50ResponseMs,
+    agentP95ResponseMs,
+    agentMaxResponseMs,
+    agentMinResponseMs,
+    agentAvgSttMs,
+    agentAvgLlmMs,
+    agentAvgLlmTtftMs,
+    agentAvgTtsMs,
+    // Per-speaker speech
+    callerSpeechMs,
+    callerSilenceMs,
+    callerAvgTurnDurationMs,
+    agentSpeechMs,
+    agentSilenceMs,
+    agentAvgTurnDurationMs,
+    // Per-speaker quality
+    callerAvgConfidence,
+    callerLowConfidenceWordRatio,
+    agentAvgConfidence,
+    agentLowConfidenceWordRatio,
+    // Per-speaker interruptions
+    callerInterruptedCount,
+    callerInterruptionCount,
+    callerInitiatedOverlapMs,
+    callerInitiatedOverlapCount,
+    callerInterruptionRate,
+    agentInterruptedCount,
+    agentInterruptionCount,
+    agentInitiatedOverlapMs,
+    agentInitiatedOverlapCount,
+    agentInterruptionRate,
+    // Per-speaker pauses
+    callerAvgPauseDurationMs,
+    callerPauseFrequency,
+    callerLongPauseCount,
+    agentAvgPauseDurationMs,
+    agentPauseFrequency,
+    agentLongPauseCount,
   };
 }
 

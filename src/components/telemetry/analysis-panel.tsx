@@ -28,10 +28,56 @@ function getInterruptionSeverity(rate: number): {
 interface Metric {
   label: string;
   value: string | null;
+  value2?: string | null;  // For two-column display (Caller vs Agent)
   colorClass?: string;
+  colorClass2?: string;    // Color for value2
 }
 
-function MetricGrid({ label, metrics }: { label: string; metrics: Metric[] }) {
+function MetricGrid({ label, metrics, twoColumn }: { label: string; metrics: Metric[]; twoColumn?: boolean }) {
+  if (twoColumn) {
+    // Two-column display: Caller vs Agent
+    return (
+      <div className="space-y-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
+          {label}
+        </span>
+        <div className="space-y-1">
+          {metrics.map((m, idx) => {
+            if (idx === 0) {
+              // Header row
+              return (
+                <div key={m.label} className="grid grid-cols-3 gap-1.5 text-[10px] font-bold uppercase text-[#555] pb-1">
+                  <div className="col-span-1">{m.label}</div>
+                  <div className="col-span-1 text-center">{m.value}</div>
+                  <div className="col-span-1 text-center">{m.value2}</div>
+                </div>
+              );
+            }
+            // Data rows
+            return (
+              <div key={m.label} className="grid grid-cols-3 gap-1.5">
+                <div className="col-span-1 lcd-strip">
+                  <span className="lcd-strip-label text-[9px]">{m.label}</span>
+                </div>
+                <div className="col-span-1 lcd-strip justify-center">
+                  <span className={cn("font-semibold tabular-nums text-xs", m.colorClass)}>
+                    {m.value ?? "\u2014"}
+                  </span>
+                </div>
+                <div className="col-span-1 lcd-strip justify-center">
+                  <span className={cn("font-semibold tabular-nums text-xs", m.colorClass2)}>
+                    {m.value2 ?? "\u2014"}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  // Original single-column display
   return (
     <div className="space-y-2">
       <span className="text-[11px] font-bold uppercase tracking-wider text-[#666] border-l-2 border-[#6da39e]/40 pl-2">
@@ -59,6 +105,170 @@ export function AnalysisPanel({
 
   const st = sessionTelemetry;
   const af = audioFeatures;
+
+  // If we have per-speaker metrics from sessionTelemetry, show split view
+  const hasPerSpeakerMetrics = st && (
+    st.callerAvgResponseMs !== undefined ||
+    st.agentAvgResponseMs !== undefined
+  );
+
+  if (hasPerSpeakerMetrics && st) {
+    // === PER-SPEAKER VIEW (CALLER VS AGENT) ===
+
+    const interruptionTotal = st.interruptionCount || 0;
+    const interruptionRate = st.totalTurns > 0 ? st.overlapCount / st.totalTurns : 0;
+    const severity = getInterruptionSeverity(interruptionRate);
+
+    // TIMING - CALLER VS AGENT
+    const timingMetrics: Metric[] = [
+      { label: "Metric", value: "Caller", value2: "Agent" },
+      {
+        label: "Avg Response",
+        value: st.callerAvgResponseMs ? `${st.callerAvgResponseMs}ms` : null,
+        value2: st.agentAvgResponseMs ? `${st.agentAvgResponseMs}ms` : null,
+        colorClass: st.callerAvgResponseMs ? latencyColor(st.callerAvgResponseMs) : undefined,
+        colorClass2: st.agentAvgResponseMs ? latencyColor(st.agentAvgResponseMs) : undefined,
+      },
+      {
+        label: "p50 Response",
+        value: st.callerP50ResponseMs ? `${st.callerP50ResponseMs}ms` : null,
+        value2: st.agentP50ResponseMs ? `${st.agentP50ResponseMs}ms` : null,
+        colorClass: st.callerP50ResponseMs ? latencyColor(st.callerP50ResponseMs) : undefined,
+        colorClass2: st.agentP50ResponseMs ? latencyColor(st.agentP50ResponseMs) : undefined,
+      },
+      {
+        label: "p95 Response",
+        value: st.callerP95ResponseMs ? `${st.callerP95ResponseMs}ms` : null,
+        value2: st.agentP95ResponseMs ? `${st.agentP95ResponseMs}ms` : null,
+        colorClass: st.callerP95ResponseMs ? latencyColor(st.callerP95ResponseMs) : undefined,
+        colorClass2: st.agentP95ResponseMs ? latencyColor(st.agentP95ResponseMs) : undefined,
+      },
+      {
+        label: "STT Latency",
+        value: st.callerAvgSttMs ? `${st.callerAvgSttMs}ms` : null,
+        value2: st.agentAvgSttMs ? `${st.agentAvgSttMs}ms` : null,
+      },
+      {
+        label: "LLM Latency",
+        value: "\u2014",
+        value2: st.agentAvgLlmMs ? `${st.agentAvgLlmMs}ms` : null,
+      },
+      {
+        label: "TTS Latency",
+        value: "\u2014",
+        value2: st.agentAvgTtsMs ? `${st.agentAvgTtsMs}ms` : null,
+      },
+    ];
+
+    // SPEECH - CALLER VS AGENT
+    const speechMetrics: Metric[] = [
+      { label: "Metric", value: "Caller", value2: "Agent" },
+      {
+        label: "Turn Count",
+        value: String(st.callerTurns),
+        value2: String(st.agentTurns),
+      },
+      {
+        label: "Avg Turn Duration",
+        value: st.callerAvgTurnDurationMs ? `${st.callerAvgTurnDurationMs}ms` : null,
+        value2: st.agentAvgTurnDurationMs ? `${st.agentAvgTurnDurationMs}ms` : null,
+      },
+      {
+        label: "Total Speech",
+        value: st.callerSpeechMs ? `${(st.callerSpeechMs / 1000).toFixed(1)}s` : null,
+        value2: st.agentSpeechMs ? `${(st.agentSpeechMs / 1000).toFixed(1)}s` : null,
+      },
+      {
+        label: "Speaking Rate",
+        value: st.callerSpeakingRate ? `${st.callerSpeakingRate} WPM` : null,
+        value2: st.agentSpeakingRate ? `${st.agentSpeakingRate} WPM` : null,
+      },
+    ];
+
+    // QUALITY - CALLER VS AGENT
+    const qualityMetrics: Metric[] = [
+      { label: "Metric", value: "Caller", value2: "Agent" },
+      {
+        label: "Avg Confidence",
+        value: st.callerAvgConfidence ? `${(st.callerAvgConfidence * 100).toFixed(1)}%` : null,
+        value2: st.agentAvgConfidence ? `${(st.agentAvgConfidence * 100).toFixed(1)}%` : null,
+      },
+      {
+        label: "Low Conf Ratio",
+        value: st.callerLowConfidenceWordRatio ? `${(st.callerLowConfidenceWordRatio * 100).toFixed(1)}%` : null,
+        value2: st.agentLowConfidenceWordRatio ? `${(st.agentLowConfidenceWordRatio * 100).toFixed(1)}%` : null,
+      },
+    ];
+
+    // INTERRUPTIONS - CALLER VS AGENT
+    const interruptionMetrics: Metric[] = [
+      { label: "Metric", value: "Caller", value2: "Agent" },
+      {
+        label: "Times Cut Off",
+        value: st.callerInterruptedCount !== undefined ? String(st.callerInterruptedCount) : "0",
+        value2: st.agentInterruptedCount !== undefined ? String(st.agentInterruptedCount) : "0",
+      },
+      {
+        label: "Caused Interruptions",
+        value: st.callerInterruptionCount !== undefined ? String(st.callerInterruptionCount) : "0",
+        value2: st.agentInterruptionCount !== undefined ? String(st.agentInterruptionCount) : "0",
+      },
+      {
+        label: "Overlap Duration",
+        value: st.callerInitiatedOverlapMs !== undefined ? `${st.callerInitiatedOverlapMs}ms` : "0ms",
+        value2: st.agentInitiatedOverlapMs !== undefined ? `${st.agentInitiatedOverlapMs}ms` : "0ms",
+      },
+      {
+        label: "Overlap Count",
+        value: st.callerInitiatedOverlapCount !== undefined ? String(st.callerInitiatedOverlapCount) : "0",
+        value2: st.agentInitiatedOverlapCount !== undefined ? String(st.agentInitiatedOverlapCount) : "0",
+      },
+    ];
+
+    // VOICE QUALITY - CALLER VS AGENT
+    const voiceQualityMetrics: Metric[] = [
+      { label: "Metric", value: "Caller", value2: "Agent" },
+      {
+        label: "Avg Pause",
+        value: st.callerAvgPauseDurationMs !== undefined ? `${st.callerAvgPauseDurationMs}ms` : null,
+        value2: st.agentAvgPauseDurationMs !== undefined ? `${st.agentAvgPauseDurationMs}ms` : null,
+      },
+      {
+        label: "Pause Frequency",
+        value: st.callerPauseFrequency !== undefined ? `${st.callerPauseFrequency}/min` : null,
+        value2: st.agentPauseFrequency !== undefined ? `${st.agentPauseFrequency}/min` : null,
+      },
+      {
+        label: "Long Pauses (>2s)",
+        value: st.callerLongPauseCount !== undefined ? String(st.callerLongPauseCount) : null,
+        value2: st.agentLongPauseCount !== undefined ? String(st.agentLongPauseCount) : null,
+      },
+    ];
+
+    const hasVoiceQuality = voiceQualityMetrics.slice(1).some((m) => m.value !== null || m.value2 !== null);
+
+    return (
+      <div className="glass-bezel space-y-4">
+        <div className="flex items-center justify-between">
+          <SectionHeading className="!mb-0">Analysis - Caller vs Agent</SectionHeading>
+          {interruptionTotal > 0 && (
+            <LedIndicator status={severity.ledStatus} label={`${severity.label} interruptions`} />
+          )}
+        </div>
+        <div className="grid gap-6 md:grid-cols-2">
+          <MetricGrid label="Timing" metrics={timingMetrics} twoColumn />
+          <MetricGrid label="Speech" metrics={speechMetrics} twoColumn />
+          <MetricGrid label="Quality" metrics={qualityMetrics} twoColumn />
+          <MetricGrid label="Interruptions" metrics={interruptionMetrics} twoColumn />
+          {hasVoiceQuality && (
+            <MetricGrid label="Voice Quality" metrics={voiceQualityMetrics} twoColumn />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // === FALLBACK: ORIGINAL AGGREGATED VIEW (for backwards compatibility) ===
 
   // TIMING
   const timingMetrics: Metric[] = [
