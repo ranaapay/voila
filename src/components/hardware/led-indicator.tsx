@@ -14,6 +14,7 @@ const statusStyles: Record<LedStatus, string> = {
   failed: "led led-red",
   active: "led led-active",
   inactive: "led",
+  connecting: "led led-amber led-pulse",
 };
 
 export function LedIndicator({ status, label, className }: LedIndicatorProps) {

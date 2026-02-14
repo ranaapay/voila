@@ -5,7 +5,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export type LedStatus = "pending" | "running" | "completed" | "failed" | "active" | "inactive";
+export type LedStatus = "pending" | "running" | "completed" | "failed" | "active" | "inactive" | "connecting";
 
 export function getRunLedStatus(status: string): LedStatus {
   if (status === "completed") return "completed";
