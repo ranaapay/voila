@@ -260,7 +260,9 @@ class ResponderAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": "Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.",
+            "content": """Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.
+
+KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap, sorunu çöz. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi tamamla ve onay numarası ver.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
@@ -316,7 +318,9 @@ class ResponderAgent:
                 messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": "Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.",
+            "content": """Sesli görüşme kuralı: Tek cümleyle yanıtla. Cümle orta uzunlukta olsun. Markdown, liste veya maddeleme kullanma.
+
+KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap, sorunu çöz. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi tamamla ve onay numarası ver.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
