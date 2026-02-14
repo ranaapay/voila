@@ -54,7 +54,7 @@ export default async function RunDetailPage({
               : run.status === "failed"
                 ? "failed"
                 : run.status === "running"
-                  ? "running"
+                  ? "connecting"
                   : "pending"
           }
           label={run.status}
@@ -70,7 +70,6 @@ export default async function RunDetailPage({
         />
       ) : (isPending || isRunning) && voiceSessions.length > 0 ? (
         <RunSessionsOverview
-          testRunId={runId}
           sessions={voiceSessions.map((s) => {
             const scenario = runScenarios.find((sc) => sc.id === s.scenarioId);
             return {
@@ -131,7 +130,7 @@ export default async function RunDetailPage({
         </Card>
       )}
 
-      {run.conversations.length > 0 && (
+      {!isPending && !isRunning && run.conversations.length > 0 && (
         <ConversationTable
           conversations={run.conversations.map((convo) => {
             const evaluation = convo.evaluations[0];
