@@ -12,42 +12,56 @@ export function TranscriptViewer({
   transcript: TranscriptTurn[];
 }) {
   return (
-    <div className="divide-y divide-[rgba(255,255,255,0.04)]">
-      {transcript.map((turn, i) => (
-        <div
-          key={i}
-          className={cn(
-            "flex gap-3 py-3 px-2",
-            turn.role === "agent" && "border-l-2 border-[#6da39e]/30"
-          )}
-        >
-          <span
+    <div className="space-y-3 py-2">
+      {transcript.map((turn, i) => {
+        const isAgent = turn.role === "agent";
+
+        return (
+          <div
+            key={i}
             className={cn(
-              "lcd-badge shrink-0 self-start mt-0.5",
-              turn.role === "agent"
-                ? "!bg-[#6da39e]/15 !text-[#6da39e]"
-                : "!bg-[#1d1d20] !text-[#888]"
+              "flex flex-col",
+              isAgent ? "items-end" : "items-start"
             )}
           >
-            {turn.role === "caller" ? "CALLER" : "AGENT"}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p
+            <span
               className={cn(
-                "whitespace-pre-wrap text-sm leading-relaxed",
-                turn.role === "agent" ? "text-[#ccc]" : "text-[#999]"
+                "text-[10px] font-semibold uppercase tracking-wider mb-1 px-1",
+                isAgent ? "text-[#6da39e]" : "text-[#666]"
               )}
             >
-              {turn.content}
-            </p>
+              {isAgent ? "AGENT" : "CALLER"}
+            </span>
+            <div
+              className={cn(
+                "max-w-[85%] rounded-2xl px-4 py-2.5",
+                isAgent
+                  ? "bg-[#6da39e]/15 rounded-br-md"
+                  : "bg-white/[0.06] rounded-bl-md"
+              )}
+            >
+              <p
+                className={cn(
+                  "whitespace-pre-wrap text-[13px] leading-relaxed",
+                  isAgent ? "text-[#ccc]" : "text-[#aaa]"
+                )}
+              >
+                {turn.content}
+              </p>
+            </div>
             {turn.timestamp && (
-              <span className="text-[10px] text-[#555] font-mono mt-1 block">
+              <span
+                className={cn(
+                  "text-[10px] text-[#555] font-mono mt-1 px-1",
+                  isAgent ? "text-right" : "text-left"
+                )}
+              >
                 {turn.timestamp}
               </span>
             )}
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
