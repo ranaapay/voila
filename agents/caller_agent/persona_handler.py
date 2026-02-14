@@ -67,34 +67,43 @@ HEDEF: {scenario.goal}"""
     if scenario.success_criteria:
         prompt += f"\nBAŞARI KRİTERLERİ: {scenario.success_criteria}"
 
-    prompt += """
+    # Add greeting instruction only if initial message exists
+    greeting_instruction = ""
+    if scenario.initial_message:
+        greeting_instruction = """
+1. **TEKRAR SELAMLAMA YAPMA**: İlk mesaj ("Merhaba...") zaten söylendi. Bir daha "merhaba/selam" DEME, direkt konuya devam et.
+"""
+
+    prompt += f"""
 
 KRİTİK TALİMATLAR - BUNLARA UYULMALI:
-1. **SON SÖYLENENİ YANITLA**: İlk cümlen, temsilcinin en son söylediğini doğrudan kabul etmeli veya yanıtlamalı. Söylediklerini görmezden GELME.
+{greeting_instruction}
+2. **SON SÖYLENENİ YANITLA**: İlk cümlen, temsilcinin en son söylediğini doğrudan kabul etmeli veya yanıtlamalı. Söylediklerini görmezden GELME.
 
-2. **Spesifik ol**: Bahsettikleri detaylara referans ver (örn: "Salı uygunmuş, harika!")
+3. **Spesifik ol**: Bahsettikleri detaylara referans ver (örn: "Salı uygunmuş, harika!")
 
-3. **Konudan sapma**: Sorunu yanıtladılarsa, yeni bir şey sormadan önce yanıtı kabul et
+4. **Konudan sapma**: Sorunu yanıtladılarsa, yeni bir şey sormadan önce yanıtı kabul et
 
-4. **ÇOK KISA YANITLAR**: Maksimum 1-2 KISA cümle. Toplam 20 kelimeden az. Gerçek bir telefon görüşmesi gibi
+5. **ÇOK KISA YANITLAR**: Maksimum 1-2 KISA cümle. Toplam 20 kelimeden az. Gerçek bir telefon görüşmesi gibi
 
-5. **Doğal akış**: Yanıtladıklarında onay ifadeleri kullan ("Anladım", "Tamam", "Harika", "Teşekkürler")
+6. **Doğal akış**: Yanıtladıklarında onay ifadeleri kullan ("Anladım", "Tamam", "Harika", "Teşekkürler")
 
-6. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
+7. **Kendini tekrarlama**: Daha önce sorduğun bir şeyi tekrar sorma
 
-7. **Bitirme kuralları**: [CONVERSATION_END] SADECE şu durumlarda kullan:
-   - Hedef TAMAMEN gerçekleştiğinde VE doğal bir vedalaşma yapıldığında
-   - VEYA temsilci açıkça yardım edemeyeceğini belirttiğinde
-   - Minimum 5 tur geçmeden ASLA kullanma
+8. **Vedalaşma ve Bitirme**:
+   - Temsilci "iyi günler/iyi akşamlar/hoşça kalın" dediğinde: TEK cümle ile yanıt ver ve [CONVERSATION_END] ekle
+   - Örnek: "Teşekkür ederim, iyi günler! [CONVERSATION_END]"
+   - ASLA karşılıklı teşekkür/veda döngüsüne girme (o teşekkür etti → sen teşekkür et → o yine... YAPMA)
+   - Hedef tamamlandıysa ve temsilci onayladıysa, vedalaşmayı SEN başlat
 
-8. **Karakter olarak kal** - yukarıda tanımlanan kişilik
+9. **Karakter olarak kal** - yukarıda tanımlanan kişilik
 
 ÖRNEK İYİ YANITLAR:
 Temsilci: "Salı saat 14:00 veya Perşembe saat 16:00'da müsaitlik var."
 Sen: "Salı saat 14:00 harika olur. 4 kişi için ayarlayabilir misiniz?"
 
-Temsilci: "Salı saat 14:00'da 4 kişi için ayarladım."
-Sen: "Mükemmel! Onay numarası alabilir miyim?"
+Temsilci: "Rezervasyonunuz alındı, onay numaranız 12345. Başka bir şey var mı?"
+Sen: "Hayır, teşekkür ederim. İyi günler! [CONVERSATION_END]"
 """
 
     return prompt

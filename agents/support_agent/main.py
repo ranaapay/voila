@@ -142,62 +142,50 @@ class ResponderAgent:
         self.last_tts_start_ts: float | None = None
         self.last_tts_first_chunk_ts: float | None = None
         self.last_tts_end_ts: float | None = None
-        self.reservation_policy_enabled = self._is_reservation_context(system_prompt)
-        self.reservation_policy: str | None = (
-            self._infer_policy_from_prompt(system_prompt) if self.reservation_policy_enabled else None
-        )
+        # Task completion detection (works for all scenarios)
+        self.task_completed = False
 
     @staticmethod
-    def _is_reservation_context(prompt: str) -> bool:
-        lowered = prompt.lower()
-        # Activate reservation guardrails only for booking-like domains.
-        return bool(re.search(r"\brezervasyon\b|\botel\b|konaklama|müsaitlik", lowered))
-
-    @staticmethod
-    def _infer_policy_from_prompt(prompt: str) -> str | None:
-        lowered = prompt.lower()
-        if re.search(r"(doğrudan\s+)?rezervasyon\s+yapam(am|ıyorum|ayız|azsınız)", lowered):
-            return "cannot"
-        return None
-
-    @staticmethod
-    def _classify_reservation_policy(text: str) -> str | None:
+    def _detect_task_completion(text: str) -> bool:
+        """
+        Detect if the agent's response indicates task completion.
+        Works for all scenario types: hotel, pizza, tech support, sales, etc.
+        """
         lowered = text.lower()
-        cannot_patterns = [
-            r"(doğrudan\s+)?rezervasyon\s+yapam(am|ıyorum|ayız|azsınız)",
-            r"rezervasyon\s+alam(am|ıyorum|ayız|azsınız)",
-            r"yetki(m|miz)\s+yok",
+        completion_patterns = [
+            # Reservations / Bookings
+            r"rezervasyon(unuz)?\s+(alındı|onaylandı|tamamlandı|oluşturuldu)",
+            r"onay\s+numara(sı|nız)",
+            r"kayıt(ınız)?\s+(alındı|tamamlandı)",
+            # Orders / Delivery
+            r"sipariş(iniz)?\s+(alındı|onaylandı|tamamlandı|kaydedildi)",
+            r"teslimat\s+süresi",
+            r"toplam\s+tutar",
+            r"sipariş\s+numara(sı|nız)",
+            # Tech Support
+            r"sorun(unuz)?\s+(çözüldü|giderildi|halloldu)",
+            r"şifre(niz)?\s+(sıfırlandı|güncellendi|değiştirildi)",
+            r"bağlantı\s+(başarılı|kuruldu|sağlandı)",
+            r"kurulum\s+tamamlandı",
+            r"erişim(iniz)?\s+(sağlandı|açıldı)",
+            # Sales
+            r"satın\s+al(ındı|ma\s+tamamlandı)",
+            r"ödeme\s+(alındı|onaylandı|tamamlandı)",
+            # General completion
+            r"işlem(iniz)?\s+tamamlandı",
+            r"başka\s+bir\s+(şey|soru|konu)\s+(var\s+mı|yardımcı)",
+            r"yardımcı\s+olabil(diy|ebildiy)",
         ]
-        can_patterns = [
-            r"rezervasyon\s+yap(alım|abilirim|abiliriz)",
-            r"rezervasyon\s+yapmak\s+ister\s+misiniz",
-            r"rezervasyonunuzu\s+oluştur",
-            r"rezervasyonu\s+onayla",
-        ]
-        if any(re.search(p, lowered) for p in cannot_patterns):
-            return "cannot"
-        if any(re.search(p, lowered) for p in can_patterns):
-            return "can"
-        return None
+        return any(re.search(p, lowered) for p in completion_patterns)
 
-    def _policy_fallback_message(self) -> str:
-        if self.reservation_policy == "cannot":
-            return "Üzgünüm, doğrudan rezervasyon işlemi yapamıyorum. İsterseniz otelin web sitesi üzerinden yardımcı olayım."
-        return "Elbette, rezervasyon konusunda yardımcı olabilirim. Tarih ve kişi bilgilerini netleştirelim."
-
-    def enforce_reservation_policy(self, response: str) -> str:
-        if not self.reservation_policy_enabled:
-            return response
-
-        cls = self._classify_reservation_policy(response)
-        if self.reservation_policy is None and cls:
-            self.reservation_policy = cls
-            return response
-        if self.reservation_policy and cls and cls != self.reservation_policy:
-            print(
-                f"[ResponderAgent] Policy drift detected ({cls} vs {self.reservation_policy}), applying fallback"
-            )
-            return self._policy_fallback_message()
+    def check_task_completion(self, response: str) -> str:
+        """
+        Check if task is completed and log it. Returns response unchanged.
+        This is detection-only, not blocking.
+        """
+        if not self.task_completed and self._detect_task_completion(response):
+            self.task_completed = True
+            print(f"[ResponderAgent] Task completion detected")
         return response
 
     async def transcribe(self, audio_data: bytes, sample_rate: int = 48000, context: str = "") -> str:
@@ -641,17 +629,17 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                     if sentence:
                         clean_sentence = sanitize_for_voice(sentence, max_sentences=1, max_chars=160)
                         if clean_sentence:
-                            enforced_sentence = agent.enforce_reservation_policy(clean_sentence)
-                            if enforced_sentence:
-                                spoken_sentences.append(enforced_sentence)
-                                await queue.put(enforced_sentence)
+                            checked_sentence = agent.check_task_completion(clean_sentence)
+                            if checked_sentence:
+                                spoken_sentences.append(checked_sentence)
+                                await queue.put(checked_sentence)
         if sentence_buf.strip():
             clean_tail = sanitize_for_voice(sentence_buf, max_sentences=1, max_chars=160)
             if clean_tail:
-                enforced_tail = agent.enforce_reservation_policy(clean_tail)
-                if enforced_tail:
-                    spoken_sentences.append(enforced_tail)
-                    await queue.put(enforced_tail)
+                checked_tail = agent.check_task_completion(clean_tail)
+                if checked_tail:
+                    spoken_sentences.append(checked_tail)
+                    await queue.put(checked_tail)
         await queue.put(None)
 
     async def tts_consumer():
