@@ -25,13 +25,8 @@ import { previewGeneratedScenarios } from "@/app/(dashboard)/scenarios/generatio
 import { GenerationPreview } from "./generation-preview"
 import type { GeneratedScenario } from "@/lib/scenario-generation/types"
 
-interface Agent {
-  id: string
-  name: string
-}
-
 interface GenerationDialogProps {
-  agents: Agent[]
+  agentId: string
 }
 
 type ScenarioType = "success" | "edge_case" | "error_handling" | "adversarial" | "mixed"
@@ -52,12 +47,11 @@ const COMPLEXITY_LEVELS: { value: ComplexityLevel; label: string; description: s
   { value: "extreme", label: "Extreme", description: "Highly challenging (25-30 turns)" },
 ]
 
-export function GenerationDialog({ agents }: GenerationDialogProps) {
+export function GenerationDialog({ agentId }: GenerationDialogProps) {
   const [open, setOpen] = React.useState(false)
   const [step, setStep] = React.useState<"form" | "preview">("form")
 
   // Form state
-  const [agentId, setAgentId] = React.useState<string>("")
   const [scenarioType, setScenarioType] = React.useState<ScenarioType>("success")
   const [complexity, setComplexity] = React.useState<ComplexityLevel>("medium")
   const [count, setCount] = React.useState<number>(5)
@@ -79,15 +73,7 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
   } | null>(null)
   const [error, setError] = React.useState<string | null>(null)
 
-  // Calculate cost estimate
-  const costEstimate = count * 0.54 // ~$0.54¢ per scenario in batches
-
   const handleGenerate = async () => {
-    if (!agentId) {
-      setError("Please select an agent")
-      return
-    }
-
     setIsGenerating(true)
     setError(null)
 
@@ -132,7 +118,6 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
       setStep("form")
       setPreviewData(null)
       setError(null)
-      setAgentId("")
       setScenarioType("success")
       setComplexity("medium")
       setCount(5)
@@ -143,44 +128,22 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
+        <Button variant="outline" size="sm">
           <Sparkles className="mr-2 h-4 w-4" />
           Generate AI Scenarios
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className={`max-w-lg max-h-[90vh] ${step === "form" ? "overflow-y-auto" : "flex flex-col overflow-hidden"}`}>
         {step === "form" ? (
           <>
             <DialogHeader>
               <DialogTitle>Generate AI Scenarios</DialogTitle>
               <DialogDescription>
-                Use AI to automatically create diverse test scenarios for your agent.
+                Use AI to automatically create diverse test scenarios for this agent.
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-6 py-4">
-              {/* Agent Selector */}
-              <div className="space-y-2">
-                <Label htmlFor="agent">Agent *</Label>
-                <Select value={agentId} onValueChange={setAgentId}>
-                  <SelectTrigger id="agent" className="w-full">
-                    <SelectValue placeholder="Select an agent" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {agents.map((agent) => (
-                      <SelectItem key={agent.id} value={agent.id}>
-                        {agent.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {agents.length === 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    No agents available. Create an agent first.
-                  </p>
-                )}
-              </div>
-
               {/* Scenario Type */}
               <div className="space-y-2">
                 <Label htmlFor="scenarioType">Scenario Type</Label>
@@ -254,21 +217,6 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
                 </p>
               </div>
 
-              {/* Cost Estimate */}
-              <div className="rounded-lg border bg-muted/50 p-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium">Estimated Cost</p>
-                    <p className="text-sm text-muted-foreground">
-                      Using openai/gpt-4o-mini via fal.ai OpenRouter
-                    </p>
-                  </div>
-                  <p className="text-2xl font-bold">
-                    ~${(costEstimate / 100).toFixed(4)}
-                  </p>
-                </div>
-              </div>
-
               {error && (
                 <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-sm text-destructive">
                   {error}
@@ -280,7 +228,7 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
               <Button variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button onClick={handleGenerate} disabled={isGenerating || !agentId}>
+              <Button onClick={handleGenerate} disabled={isGenerating}>
                 {isGenerating ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -299,6 +247,7 @@ export function GenerationDialog({ agents }: GenerationDialogProps) {
           <GenerationPreview
             scenarios={previewData!.scenarios}
             metadata={previewData!.metadata}
+            agentId={agentId}
             onBack={handleBack}
             onClose={handleClose}
           />

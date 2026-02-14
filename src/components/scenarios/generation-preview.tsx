@@ -4,15 +4,7 @@ import * as React from "react"
 import { Loader2, ArrowLeft, Save, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { savePreviewedScenarios } from "@/app/(dashboard)/scenarios/generation-actions"
 import { useRouter } from "next/navigation"
 import type { GeneratedScenario } from "@/lib/scenario-generation/types"
@@ -28,6 +20,7 @@ interface GenerationPreviewProps {
     filteredCount: number
     warnings: string[]
   }
+  agentId: string
   onBack: () => void
   onClose: () => void
 }
@@ -35,6 +28,7 @@ interface GenerationPreviewProps {
 export function GenerationPreview({
   scenarios,
   metadata,
+  agentId,
   onBack,
   onClose,
 }: GenerationPreviewProps) {
@@ -42,13 +36,42 @@ export function GenerationPreview({
   const [isSaving, setIsSaving] = React.useState(false)
   const [saved, setSaved] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  const [selectedIndices, setSelectedIndices] = React.useState<Set<number>>(
+    () => new Set(scenarios.map((_, i) => i))
+  )
+
+  const allSelected = selectedIndices.size === scenarios.length
+  const noneSelected = selectedIndices.size === 0
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelectedIndices(new Set())
+    } else {
+      setSelectedIndices(new Set(scenarios.map((_, i) => i)))
+    }
+  }
+
+  const toggleIndex = (index: number) => {
+    setSelectedIndices((prev) => {
+      const next = new Set(prev)
+      if (next.has(index)) {
+        next.delete(index)
+      } else {
+        next.add(index)
+      }
+      return next
+    })
+  }
 
   const handleSave = async () => {
+    const selected = scenarios.filter((_, i) => selectedIndices.has(i))
+    if (selected.length === 0) return
+
     setIsSaving(true)
     setError(null)
 
     try {
-      const result = await savePreviewedScenarios(scenarios)
+      const result = await savePreviewedScenarios(selected, agentId)
 
       if (!result.success) {
         setError(result.error)
@@ -58,7 +81,6 @@ export function GenerationPreview({
       setSaved(true)
       router.refresh()
 
-      // Close dialog after a short delay
       setTimeout(() => {
         onClose()
       }, 1500)
@@ -74,146 +96,65 @@ export function GenerationPreview({
       <DialogHeader>
         <DialogTitle>Preview Generated Scenarios</DialogTitle>
         <DialogDescription>
-          Review the AI-generated scenarios below. Click &quot;Save All&quot; to add them to your scenario library.
+          {scenarios.length} scenarios generated in {(metadata.durationMs / 1000).toFixed(1)}s. Select the ones you want to save.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="space-y-4 py-4">
-        {/* Metadata Summary */}
-        <div className="grid grid-cols-2 gap-4 rounded-lg border bg-muted/50 p-4 text-sm md:grid-cols-4">
-          <div>
-            <p className="text-muted-foreground">Generated</p>
-            <p className="font-medium">{scenarios.length} scenarios</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Cost</p>
-            <p className="font-medium">${(metadata.costCents / 100).toFixed(4)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Duration</p>
-            <p className="font-medium">{(metadata.durationMs / 1000).toFixed(1)}s</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Model</p>
-            <p className="font-medium">{metadata.modelUsed.replace("llama-", "")}</p>
-          </div>
-        </div>
+      <div className="flex flex-col min-h-0 flex-1 py-4">
+        {/* Select All */}
+        <label className="flex items-center gap-2 px-1 py-1 text-sm text-foreground cursor-pointer mb-2">
+          <Checkbox
+            checked={allSelected ? true : noneSelected ? false : "indeterminate"}
+            onCheckedChange={toggleAll}
+            aria-label="Select all scenarios"
+          />
+          Select all
+        </label>
 
-        {/* Warnings */}
-        {metadata.warnings.length > 0 && (
-          <div className="rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-4 text-sm">
-            <p className="font-medium mb-2">Warnings:</p>
-            <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-              {metadata.warnings.map((warning, i) => (
-                <li key={i}>{warning}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* Scenarios Table */}
-        <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[200px]">Name</TableHead>
-                <TableHead>Persona</TableHead>
-                <TableHead>Goal</TableHead>
-                <TableHead className="w-[100px]">Max Turns</TableHead>
-                <TableHead className="w-[150px]">Tags</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {scenarios.map((scenario, i) => (
-                <TableRow key={i}>
-                  <TableCell className="font-medium">
-                    {scenario.name}
-                  </TableCell>
-                  <TableCell className="max-w-[250px]">
-                    <p className="truncate text-sm text-muted-foreground">
-                      {scenario.personaDescription}
-                    </p>
-                  </TableCell>
-                  <TableCell className="max-w-[300px]">
-                    <p className="truncate text-sm">
-                      {scenario.goal}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {scenario.maxTurns}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {scenario.tags.slice(0, 3).map((tag, tagIndex) => (
-                        <Badge key={`${i}-${tag}-${tagIndex}`} variant="outline" className="text-xs">
-                          {tag}
-                        </Badge>
-                      ))}
-                      {scenario.tags.length > 3 && (
-                        <Badge variant="outline" className="text-xs">
-                          +{scenario.tags.length - 3}
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-
-        {/* Scenario Details (Expandable) */}
-        <details className="rounded-lg border">
-          <summary className="cursor-pointer p-4 font-medium hover:bg-muted/50">
-            View Detailed Scenario Information
-          </summary>
-          <div className="border-t p-4 space-y-6">
-            {scenarios.map((scenario, i) => (
-              <div key={i} className="space-y-2">
-                <h4 className="font-medium">{i + 1}. {scenario.name}</h4>
-                <div className="space-y-1 text-sm">
-                  <p>
-                    <span className="text-muted-foreground">Description:</span>{" "}
-                    {scenario.description}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Persona:</span>{" "}
-                    {scenario.personaDescription}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Goal:</span>{" "}
-                    {scenario.goal}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Success Criteria:</span>{" "}
-                    {scenario.successCriteria}
-                  </p>
-                  {scenario.initialMessage && (
-                    <p>
-                      <span className="text-muted-foreground">Initial Message:</span>{" "}
-                      &quot;{scenario.initialMessage}&quot;
-                    </p>
-                  )}
-                </div>
-                {i < scenarios.length - 1 && <div className="border-t pt-4" />}
+        {/* Scenario List - scrollable */}
+        <div className="space-y-2 overflow-y-auto max-h-[50vh] pr-1">
+          {scenarios.map((scenario, i) => (
+            <label
+              key={i}
+              className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-opacity ${
+                !selectedIndices.has(i) ? "opacity-40" : ""
+              }`}
+            >
+              <Checkbox
+                checked={selectedIndices.has(i)}
+                onCheckedChange={() => toggleIndex(i)}
+                aria-label={`Select ${scenario.name}`}
+                className="mt-0.5"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-sm">{scenario.name}</p>
+                <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                  {scenario.personaDescription}
+                </p>
+                <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                  {scenario.goal}
+                </p>
               </div>
-            ))}
-          </div>
-        </details>
+              <span className="text-xs text-muted-foreground shrink-0">
+                {scenario.maxTurns} turns
+              </span>
+            </label>
+          ))}
+        </div>
 
         {error && (
-          <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-sm text-destructive">
+          <div className="rounded-lg border border-destructive bg-destructive/10 p-4 text-sm text-destructive mt-2">
             {error}
           </div>
         )}
       </div>
 
-      <DialogFooter>
+      <DialogFooter className="border-t pt-4">
         <Button variant="outline" onClick={onBack} disabled={isSaving || saved}>
           <ArrowLeft className="mr-2 h-4 w-4" />
           Back
         </Button>
-        <Button onClick={handleSave} disabled={isSaving || saved}>
+        <Button onClick={handleSave} disabled={isSaving || saved || noneSelected}>
           {saved ? (
             <>
               <CheckCircle2 className="mr-2 h-4 w-4" />
@@ -227,7 +168,7 @@ export function GenerationPreview({
           ) : (
             <>
               <Save className="mr-2 h-4 w-4" />
-              Save All ({scenarios.length})
+              Save Selected ({selectedIndices.size})
             </>
           )}
         </Button>

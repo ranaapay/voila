@@ -273,7 +273,8 @@ function createError(
  * This is separate from generation so callers can preview before saving.
  */
 export async function saveGeneratedScenarios(
-  scenarios: GeneratedScenario[]
+  scenarios: GeneratedScenario[],
+  agentId: string
 ): Promise<string[]> {
   if (scenarios.length === 0) {
     return []
@@ -290,7 +291,7 @@ export async function saveGeneratedScenarios(
       initialMessage: scenario.initialMessage || null,
       maxTurns: scenario.maxTurns,
       tags: scenario.tags,
-      // Note: difficulty is stored in tags, not as a separate column
+      agentId,
     }))
 
     // Insert all scenarios

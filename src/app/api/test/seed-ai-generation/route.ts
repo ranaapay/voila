@@ -118,7 +118,7 @@ IMPORTANT SECURITY GUIDELINES:
     }
 
     // 4. Save all scenarios
-    const scenarioIds = await saveGeneratedScenarios(allGeneratedScenarios)
+    const scenarioIds = await saveGeneratedScenarios(allGeneratedScenarios, pizzaAgent.id)
 
     console.log(`✅ Saved ${scenarioIds.length} total scenarios`)
 

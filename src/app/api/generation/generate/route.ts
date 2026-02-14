@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
     let savedScenarioIds: string[] | undefined
 
     if (autoSave) {
-      savedScenarioIds = await saveGeneratedScenarios(diverseScenarios)
+      savedScenarioIds = await saveGeneratedScenarios(diverseScenarios, agentId)
     }
 
     // 6. Update metadata

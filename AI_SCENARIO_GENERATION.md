@@ -128,7 +128,7 @@ previewGeneratedScenarios(input) → ActionResult<{
 }>
 
 // Save previewed scenarios after user approval
-savePreviewedScenarios(scenarios) → ActionResult<{
+savePreviewedScenarios(scenarios, agentId) → ActionResult<{
   scenarioIds: string[]
   count: number
 }>

@@ -64,10 +64,11 @@ export async function generateAndSaveScenarios(
     })
 
     // 4. Save to database
-    const scenarioIds = await saveGeneratedScenarios(diverseScenarios)
+    const scenarioIds = await saveGeneratedScenarios(diverseScenarios, input.agentId)
 
     // 5. Revalidate scenarios page
     revalidatePath('/scenarios')
+    revalidatePath(`/agents/${input.agentId}`)
 
     return {
       success: true,
@@ -148,7 +149,8 @@ export async function previewGeneratedScenarios(
  * Used after user reviews and approves generated scenarios.
  */
 export async function savePreviewedScenarios(
-  scenarios: GeneratedScenario[]
+  scenarios: GeneratedScenario[],
+  agentId: string
 ): Promise<ActionResult<{
   scenarioIds: string[]
   count: number
@@ -161,10 +163,11 @@ export async function savePreviewedScenarios(
       }
     }
 
-    const scenarioIds = await saveGeneratedScenarios(scenarios)
+    const scenarioIds = await saveGeneratedScenarios(scenarios, agentId)
 
     // Revalidate scenarios page
     revalidatePath('/scenarios')
+    revalidatePath(`/agents/${agentId}`)
 
     return {
       success: true,
