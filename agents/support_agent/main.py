@@ -30,6 +30,8 @@ from difflib import SequenceMatcher
 from typing import Optional
 
 import numpy as np
+from scipy.signal import resample_poly
+from math import gcd
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
@@ -354,10 +356,10 @@ class ResponderAgent:
             print(f"[ResponderAgent] STT correction skipped: text too short ({len(raw_text)} chars)")
             return raw_text
 
-        # Skip if text already looks clean (proper punctuation, capitalization)
+        # Skip if text already looks clean (proper punctuation OR capitalization)
         has_punctuation = any(c in raw_text for c in '.!?,;:')
         starts_with_capital = raw_text and raw_text[0].isupper()
-        if has_punctuation and starts_with_capital:
+        if has_punctuation or starts_with_capital:
             print(f"[ResponderAgent] STT correction skipped: text looks clean")
             return raw_text
 
@@ -605,11 +607,10 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
                         samples = np.frombuffer(audio_chunk, dtype=np.int16)
                         src_rate = TTS_SAMPLE_RATE
                     if src_rate != TARGET_RATE:
-                        target_len = int(len(samples) * TARGET_RATE / src_rate)
-                        x_old = np.arange(len(samples))
-                        x_new = np.linspace(0, len(samples) - 1, target_len)
-                        resampled = np.interp(x_new, x_old, samples.astype(np.float64))
-                        samples = np.clip(resampled, -32768, 32767).astype(np.int16)
+                        ratio_gcd = gcd(TARGET_RATE, src_rate)
+                        up = TARGET_RATE // ratio_gcd
+                        down = src_rate // ratio_gcd
+                        samples = resample_poly(samples, up, down).astype(np.int16)
                     for i in range(0, len(samples), FRAME_SIZE):
                         chunk = samples[i:i + FRAME_SIZE]
                         if len(chunk) < FRAME_SIZE:

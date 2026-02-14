@@ -96,7 +96,7 @@ class FalAITTS:
         return {
             "input": text,
             "voice": self.voice,  # alloy, zeynep, ali
-            "response_format": "wav",
+            "response_format": "pcm",
             "speed": 0.95,  # Slightly slower for more natural speech
         }
 

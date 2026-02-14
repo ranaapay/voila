@@ -36,6 +36,8 @@ from difflib import SequenceMatcher
 from typing import Optional
 
 import numpy as np
+from scipy.signal import resample_poly
+from math import gcd
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import AutoSubscribe, JobContext, WorkerOptions, cli
@@ -1116,10 +1118,10 @@ async def correct_stt_with_llm(
 
 async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agent: CallerAgent, target_rate: int = LIVEKIT_SAMPLE_RATE) -> int:
     """
-    Process audio data (WAV or raw PCM) and publish to LiveKit.
+    Process raw PCM audio and publish to LiveKit.
 
     Args:
-        wav_data: Audio bytes (WAV format or raw mono int16 PCM)
+        wav_data: Audio bytes (raw mono int16 PCM, or WAV as fallback)
         audio_source: LiveKit audio source
         agent: CallerAgent instance (for tracking sample rate)
         target_rate: Target sample rate (48kHz to match LiveKit default)
@@ -1129,37 +1131,29 @@ async def process_wav_chunk(wav_data: bytes, audio_source: rtc.AudioSource, agen
     """
     # Detect format: WAV (RIFF header) vs raw PCM
     if wav_data[:4] == b"RIFF":
-        # Decode WAV bytes
         with wave.open(io.BytesIO(wav_data), "rb") as wav_file:
             sample_rate = wav_file.getframerate()
             num_channels = wav_file.getnchannels()
             pcm_data = wav_file.readframes(wav_file.getnframes())
-
-        # Convert to int16 numpy array
         samples = np.frombuffer(pcm_data, dtype=np.int16)
-
-        # If stereo, convert to mono by averaging channels
         if num_channels == 2:
             samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
     else:
-        # Raw PCM: use TTS native rate
         samples = np.frombuffer(wav_data, dtype=np.int16)
         sample_rate = agent.tts_sample_rate
 
-    # Resample if needed (linear interpolation — no chunk-boundary artifacts)
+    # Resample with proper anti-aliasing filter (polyphase FIR)
     if sample_rate != target_rate:
-        target_length = int(len(samples) * target_rate / sample_rate)
-        x_old = np.arange(len(samples))
-        x_new = np.linspace(0, len(samples) - 1, target_length)
-        resampled = np.interp(x_new, x_old, samples.astype(np.float64))
-        samples = np.clip(resampled, -32768, 32767).astype(np.int16)
+        ratio_gcd = gcd(target_rate, sample_rate)
+        up = target_rate // ratio_gcd
+        down = sample_rate // ratio_gcd
+        samples = resample_poly(samples, up, down).astype(np.int16)
 
     # Push audio in chunks (20ms frames = 960 samples at 48kHz)
-    frame_size = int(target_rate * 0.02)  # 20ms worth of samples
+    frame_size = int(target_rate * 0.02)
     for i in range(0, len(samples), frame_size):
         chunk = samples[i : i + frame_size]
         if len(chunk) < frame_size:
-            # Pad the last chunk with zeros
             chunk = np.pad(chunk, (0, frame_size - len(chunk)))
 
         frame = rtc.AudioFrame(
