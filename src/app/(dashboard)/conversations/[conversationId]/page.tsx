@@ -134,18 +134,12 @@ export default async function ConversationDetailPage({
       </div>
 
       {/* Session Player + Timeline */}
-      {egressAudioUrl && (
+      {conversation.source === "livekit" && (
         <SessionPlayer
-          audioUrl={egressAudioUrl}
+          audioUrl={egressAudioUrl ?? undefined}
           label="Session Recording"
           turns={telemetryData?.turnTelemetry}
           totalDurationMs={telemetryData?.sessionTelemetry?.totalDurationMs}
-        />
-      )}
-      {audioUpload && !egressAudioUrl && (
-        <SessionPlayer
-          audioUrl={`/api/audio/${audioUpload.id}/file`}
-          label="Audio Playback"
         />
       )}
 

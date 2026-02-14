@@ -4,6 +4,7 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { ConversationTable } from "@/components/runs/conversation-table";
+import { RunPendingOverview } from "@/components/runs/run-pending-overview";
 import { VoiceRunContent } from "@/components/voice/voice-run-content";
 import { LcdPanel } from "@/components/hardware/lcd-panel";
 import { LedIndicator } from "@/components/hardware/led-indicator";
@@ -60,54 +61,16 @@ export default async function RunDetailPage({
         />
       </div>
 
-      {/* Voice test content */}
-      {(isPending || isRunning) && (
-        <VoiceRunContent
+      {isPending && voiceSessions.length === 0 ? (
+        <RunPendingOverview
           testRunId={runId}
           agentId={run.agentId}
+          agent={{ name: run.agent?.name ?? "Unknown", model: run.agent?.model ?? "Unknown" }}
           scenarios={runScenarios.map((s) => ({ id: s.id, name: s.name }))}
-          sessions={voiceSessions.map((s) => ({
-            id: s.id,
-            scenarioId: s.scenarioId,
-            roomName: s.roomName,
-            status: s.status as "pending" | "connecting" | "active" | "ended" | "failed",
-            agentConnectionUrl: s.agentConnectionUrl,
-            agentToken: s.agentToken,
-            turnCount: s.turnCount,
-            liveTranscript: (s.liveTranscript as Array<{
-              role: "caller" | "agent";
-              content: string;
-              timestamp: string;
-            }>) || [],
-            conversationId: s.conversationId,
-            errorMessage: s.errorMessage,
-            dispatchedAgentName: s.dispatchedAgentName,
-            dispatchId: s.dispatchId,
-            dispatchError: s.dispatchError,
-            callerAgentSpawned: s.callerAgentSpawned,
-            callerAgentError: s.callerAgentError,
-          }))}
         />
-      )}
-
-      {regression && (
-        <Card className="border-destructive/50 bg-destructive/5">
-          <CardContent className="flex items-center gap-3 py-4">
-            <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
-            <div className="text-sm">
-              <span className="font-medium text-destructive">Regression detected: </span>
-              Score dropped by {Math.abs(regression.delta).toFixed(1)} points from{" "}
-              <Link href={`/runs/${regression.previousRunId}`} className="font-medium underline">
-                {regression.previousRunName}
-              </Link>{" "}
-              ({regression.previousScore.toFixed(1)} → {regression.currentScore.toFixed(1)})
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <>
-        <div className="grid gap-4 grid-cols-3">
+      ) : (
+        <>
+          <div className="grid gap-4 grid-cols-3">
             <GlassCard className="!p-0 !min-h-0 overflow-hidden">
               <LcdPanel className="!rounded-2xl p-5">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/70">Aggregate Score</span>
@@ -130,23 +93,69 @@ export default async function RunDetailPage({
             </GlassCard>
           </div>
 
-        {run.conversations.length > 0 && (
-          <ConversationTable
-            conversations={run.conversations.map((convo) => {
-              const evaluation = convo.evaluations[0];
-              return {
-                id: convo.id,
-                status: convo.status,
-                turnCount: convo.turnCount,
-                scenarioId: convo.scenarioId,
-                scenarioName: convo.scenario?.name ?? "Unknown",
-                overallScore: evaluation?.overallScore ?? null,
-                passFail: evaluation?.passFail ?? null,
-              };
-            })}
-          />
-        )}
-      </>
+          {(isPending || isRunning) && (
+            <VoiceRunContent
+              testRunId={runId}
+              agentId={run.agentId}
+              scenarios={runScenarios.map((s) => ({ id: s.id, name: s.name }))}
+              sessions={voiceSessions.map((s) => ({
+                id: s.id,
+                scenarioId: s.scenarioId,
+                roomName: s.roomName,
+                status: s.status as "pending" | "connecting" | "active" | "ended" | "failed",
+                agentConnectionUrl: s.agentConnectionUrl,
+                agentToken: s.agentToken,
+                turnCount: s.turnCount,
+                liveTranscript: (s.liveTranscript as Array<{
+                  role: "caller" | "agent";
+                  content: string;
+                  timestamp: string;
+                }>) || [],
+                conversationId: s.conversationId,
+                errorMessage: s.errorMessage,
+                dispatchedAgentName: s.dispatchedAgentName,
+                dispatchId: s.dispatchId,
+                dispatchError: s.dispatchError,
+                callerAgentSpawned: s.callerAgentSpawned,
+                callerAgentError: s.callerAgentError,
+              }))}
+            />
+          )}
+        </>
+      )}
+
+      {regression && (
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="flex items-center gap-3 py-4">
+            <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
+            <div className="text-sm">
+              <span className="font-medium text-destructive">Regression detected: </span>
+              Score dropped by {Math.abs(regression.delta).toFixed(1)} points from{" "}
+              <Link href={`/runs/${regression.previousRunId}`} className="font-medium underline">
+                {regression.previousRunName}
+              </Link>{" "}
+              ({regression.previousScore.toFixed(1)} → {regression.currentScore.toFixed(1)})
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {run.conversations.length > 0 && (
+        <ConversationTable
+          conversations={run.conversations.map((convo) => {
+            const evaluation = convo.evaluations[0];
+            return {
+              id: convo.id,
+              status: convo.status,
+              turnCount: convo.turnCount,
+              scenarioId: convo.scenarioId,
+              scenarioName: convo.scenario?.name ?? "Unknown",
+              overallScore: evaluation?.overallScore ?? null,
+              passFail: evaluation?.passFail ?? null,
+            };
+          })}
+        />
+      )}
     </div>
   );
 }
