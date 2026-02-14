@@ -71,8 +71,13 @@ function createSpeakerRenderFunction(
     const scale = maxPeak > 0 ? 1 / maxPeak : 1;
 
     for (let x = 0; x < width; x += step) {
-      const idx = Math.floor((x / width) * len);
-      const peak = Math.abs(Number(channel[idx]) || 0) * scale;
+      const startIdx = Math.floor((x / width) * len);
+      const endIdx = Math.max(startIdx + 1, Math.floor(((x + step) / width) * len));
+      let peak = 0;
+      for (let i = startIdx; i < endIdx; i++) {
+        peak = Math.max(peak, Math.abs(Number(channel[i]) || 0));
+      }
+      peak *= scale;
       const barH = Math.max(1, peak * halfH);
 
       const timeMs = (x / width) * totalDurationMs;
