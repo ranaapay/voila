@@ -138,7 +138,6 @@ export default async function RunDetailPage({
 
         {run.conversations.length > 0 && (
           <ConversationTable
-            runId={runId}
             conversations={run.conversations.map((convo) => {
               const evaluation = convo.evaluations[0];
               return {

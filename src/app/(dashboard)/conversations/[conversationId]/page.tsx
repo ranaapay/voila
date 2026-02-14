@@ -106,10 +106,10 @@ export default async function ConversationDetailPage({
       {/* Header */}
       <div>
         <Link
-          href="/conversations"
+          href={conversation.testRunId ? `/runs/${conversation.testRunId}` : "/conversations"}
           className="text-[11px] font-bold uppercase tracking-wider text-[#555] hover:text-[#888] transition-colors"
         >
-          &larr; Back to Conversations
+          &larr; {conversation.testRunId ? "Back to Run" : "Back to Conversations"}
         </Link>
         <div className="flex items-start justify-between mt-2">
           <div>

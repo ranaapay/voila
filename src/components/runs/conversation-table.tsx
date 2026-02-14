@@ -35,10 +35,9 @@ interface ConversationRow {
 
 interface ConversationTableProps {
   conversations: ConversationRow[];
-  runId: string;
 }
 
-export function ConversationTable({ conversations, runId }: ConversationTableProps) {
+export function ConversationTable({ conversations }: ConversationTableProps) {
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
 
   const scenarioOptions = useMemo(() => {
@@ -110,7 +109,7 @@ export function ConversationTable({ conversations, runId }: ConversationTablePro
                 <TableRow key={convo.id}>
                   <TableCell>
                     <Link
-                      href={`/runs/${runId}/${convo.id}`}
+                      href={`/conversations/${convo.id}`}
                       className="font-medium hover:underline"
                     >
                       {convo.scenarioName}
