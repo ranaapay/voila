@@ -108,7 +108,7 @@ export default async function RunDetailPage({
         <>
           <div className="grid gap-4 grid-cols-3">
             <GlassCard className="!p-0 !min-h-0 overflow-hidden">
-              <LcdPanel className="!rounded-2xl p-5">
+              <LcdPanel className="!rounded-2xl p-5 h-full">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-lcd-ink/70">Aggregate Score</span>
                 <div className="text-3xl font-light text-lcd-ink mt-1 tabular-nums">
                   {run.aggregateScore?.toFixed(1) ?? "N/A"} <span className="text-lg text-lcd-ink/60">/ 10</span>
