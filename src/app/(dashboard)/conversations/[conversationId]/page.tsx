@@ -138,8 +138,6 @@ export default async function ConversationDetailPage({
         <SessionPlayer
           audioUrl={egressAudioUrl ?? undefined}
           label="Session Recording"
-          turns={telemetryData?.turnTelemetry}
-          totalDurationMs={telemetryData?.sessionTelemetry?.totalDurationMs}
         />
       )}
 
