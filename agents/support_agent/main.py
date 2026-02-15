@@ -260,9 +260,9 @@ class ResponderAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle, 30 kelimeden az. Markdown/liste kullanma.
+            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden az. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma.
 
-KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş/satış) TEK YANITTE tamamla ve onay numarası ver. Birden fazla tura bölme. ASLA "yapamıyorum/yetkim yok" deme.""",
+KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi TEK YANITTE tamamla ve onay numarası ver.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
@@ -318,9 +318,9 @@ KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş
                 messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle, 30 kelimeden az. Markdown/liste kullanma.
+            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden az. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma.
 
-KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş/satış) TEK YANITTE tamamla ve onay numarası ver. Birden fazla tura bölme. ASLA "yapamıyorum/yetkim yok" deme.""",
+KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi TEK YANITTE tamamla ve onay numarası ver.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
@@ -744,7 +744,7 @@ Görevlerin:
 - Teslimat süresi ve çalışma saatleri bilgisi vermek
 - Sıcak, yardımsever ve verimli olmak
 
-ÖNEMLİ: Maksimum 1-2 cümle, 30 kelimeden az. İşlem tamamlandığında onay numarası ver."""
+ÖNEMLİ: Maksimum 1-2 KISA cümle, 25 kelimeden az. İşlem tamamlandığında onay numarası ver."""
 
 
 async def run_responder_agent_in_room(
