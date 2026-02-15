@@ -296,8 +296,8 @@ export default function PitchPage() {
       <div className="blob blob-3" />
 
       <div className="relative z-10 flex flex-col items-center">
-        <div className="glass-bezel p-4 mb-6 animate-pulse-glow">
-          <div className="lcd-panel px-10 py-5">
+        <div className="glass-bezel !p-2 mb-6 animate-pulse-glow">
+          <div className="lcd-panel !px-16 !py-5">
             <h1 className="text-5xl md:text-6xl font-black tracking-tight text-lcd-ink">VOILA</h1>
             <div className="mt-1 text-sm font-mono text-lcd-ink/80 tracking-widest">AI AGENT TESTING</div>
           </div>
@@ -309,10 +309,10 @@ export default function PitchPage() {
           AI-generated scenarios, human-like caller agents, and bulk test execution<br/>
           Stress-test your voice AI before real users do
         </p>
-        <div className="flex items-center gap-6 mb-6 animate-slide-up stagger-3">
+        <div className="flex items-center gap-4 mb-6 animate-slide-up stagger-3">
           <span className="text-xs text-muted-foreground">Powered by</span>
-          <img src="/logos/freya-logo.png" alt="Freya" className="h-6 w-auto opacity-80 hover:opacity-100 transition-opacity" />
-          <img src="/logos/fal-logo.png" alt="fal.ai" className="h-6 w-auto opacity-80 hover:opacity-100 transition-opacity" />
+          <img src="/logos/freya-logo.png" alt="Freya" className="h-6 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
+          <img src="/logos/fal-logo.png" alt="fal.ai" className="h-6 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
           <img src="/logos/komunite-logo.jpeg" alt="Komünite" className="h-6 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
         </div>
         <div className="lcd-badge px-4 py-1.5 animate-slide-up stagger-4">
@@ -778,7 +778,7 @@ export default function PitchPage() {
         </div>
 
         <div className="flex-1 min-h-0 flex items-center justify-center animate-scale-in stagger-2">
-          <div className="glass-bezel p-2 rounded-xl max-h-[70vh]">
+          <div className="glass-bezel !p-4 rounded-xl max-h-[70vh]">
             <img
               src="/images/screenshot.png"
               alt="Voila Dashboard"
@@ -1006,8 +1006,8 @@ export default function PitchPage() {
 
       <div className="relative z-10 flex flex-col items-center">
         {/* Logo */}
-        <div className="glass-bezel p-5 mb-8 animate-pulse-glow">
-          <div className="lcd-panel px-12 py-6">
+        <div className="glass-bezel !p-2 mb-8 animate-pulse-glow">
+          <div className="lcd-panel !px-16 !py-6">
             <h1 className="text-5xl md:text-6xl font-black tracking-tight text-lcd-ink">VOILA</h1>
             <div className="text-sm font-mono text-lcd-ink/80 tracking-widest mt-1">AI AGENT TESTING</div>
           </div>
@@ -1028,7 +1028,7 @@ export default function PitchPage() {
         </div>
 
         {/* CTA Button */}
-        <div className="relative animate-slide-up stagger-2 mb-8">
+        <div className="relative animate-slide-up stagger-2 mb-14">
           <div className="absolute -inset-3 bg-lcd-teal/30 blur-2xl rounded-2xl" />
           <div className="hw-btn-wrap relative">
             <a
@@ -1044,10 +1044,10 @@ export default function PitchPage() {
         </div>
 
         {/* Sponsor Logos */}
-        <div className="flex items-center gap-8 animate-slide-up stagger-3">
+        <div className="flex items-center gap-6 animate-slide-up stagger-3">
           <span className="text-xs text-muted-foreground">Powered by</span>
-          <img src="/logos/freya-logo.png" alt="Freya" className="h-8 w-auto opacity-80 hover:opacity-100 transition-opacity" />
-          <img src="/logos/fal-logo.png" alt="fal.ai" className="h-8 w-auto opacity-80 hover:opacity-100 transition-opacity" />
+          <img src="/logos/freya-logo.png" alt="Freya" className="h-8 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
+          <img src="/logos/fal-logo.png" alt="fal.ai" className="h-8 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
           <img src="/logos/komunite-logo.jpeg" alt="Komünite" className="h-8 w-auto rounded opacity-80 hover:opacity-100 transition-opacity" />
         </div>
       </div>
