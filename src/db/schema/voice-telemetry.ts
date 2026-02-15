@@ -149,9 +149,13 @@ export interface SessionTelemetry {
   agentMaxResponseMs?: number;
   agentMinResponseMs?: number;
   agentAvgSttMs?: number;
-  agentAvgLlmMs?: number;      // Agent only
-  agentAvgLlmTtftMs?: number;  // Agent only
-  agentAvgTtsMs?: number;      // Agent only
+  callerAvgLlmMs?: number;
+  callerAvgLlmTtftMs?: number;
+  callerAvgTtsMs?: number;
+
+  agentAvgLlmMs?: number;
+  agentAvgLlmTtftMs?: number;
+  agentAvgTtsMs?: number;
 
   // Speech - Per-Speaker Durations
   callerSpeechMs?: number;

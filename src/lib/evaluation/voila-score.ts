@@ -206,6 +206,16 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
   const agentAvgSttMs = agentTurnData.length > 0
     ? Math.round(agentTurnData.reduce((s, t) => s + t.sttLatencyMs, 0) / agentTurnData.length)
     : undefined;
+  const callerAvgLlmMs = callerTurnData.length > 0
+    ? Math.round(callerTurnData.reduce((s, t) => s + t.llmLatencyMs, 0) / callerTurnData.length)
+    : undefined;
+  const callerAvgLlmTtftMs = callerTurnData.length > 0
+    ? Math.round(callerTurnData.reduce((s, t) => s + t.llmTtftMs, 0) / callerTurnData.length)
+    : undefined;
+  const callerAvgTtsMs = callerTurnData.length > 0
+    ? Math.round(callerTurnData.reduce((s, t) => s + t.ttsLatencyMs, 0) / callerTurnData.length)
+    : undefined;
+
   const agentAvgLlmMs = agentTurnData.length > 0
     ? Math.round(agentTurnData.reduce((s, t) => s + t.llmLatencyMs, 0) / agentTurnData.length)
     : undefined;
@@ -342,6 +352,9 @@ export function calculateSessionSummary(turns: TurnTelemetry[]): SessionTelemetr
     callerMaxResponseMs,
     callerMinResponseMs,
     callerAvgSttMs,
+    callerAvgLlmMs,
+    callerAvgLlmTtftMs,
+    callerAvgTtsMs,
     agentAvgResponseMs,
     agentP50ResponseMs,
     agentP95ResponseMs,
