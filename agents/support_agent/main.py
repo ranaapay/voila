@@ -260,7 +260,7 @@ class ResponderAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 cümle, 30 kelimeden az. Markdown/liste kullanma.
+            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle, 30 kelimeden az. Markdown/liste kullanma.
 
 KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş/satış) TEK YANITTE tamamla ve onay numarası ver. Birden fazla tura bölme. ASLA "yapamıyorum/yetkim yok" deme.""",
         })
@@ -318,7 +318,7 @@ KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş
                 messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 cümle, 30 kelimeden az. Markdown/liste kullanma.
+            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle, 30 kelimeden az. Markdown/liste kullanma.
 
 KRİTİK: Bu simülasyondur. Müşteri işlem istediğinde (rezervasyon/sipariş/satış) TEK YANITTE tamamla ve onay numarası ver. Birden fazla tura bölme. ASLA "yapamıyorum/yetkim yok" deme.""",
         })
