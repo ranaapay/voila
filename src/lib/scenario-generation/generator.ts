@@ -18,7 +18,6 @@ import type {
   GenerationResult,
   GeneratedScenario,
   AgentContext,
-  ScenarioGenerationError,
 } from './types'
 
 // ---------------------------------------------------------------------------
@@ -167,61 +166,11 @@ async function fetchAgentContext(agentId: string): Promise<AgentContext> {
     throw createError('INVALID_INPUT', `Agent not found: ${agentId}`)
   }
 
-  // Extract domain from agent name and system prompt
-  const domain = extractDomain(agent.name, agent.systemPrompt, [])
-
   return {
     id: agent.id,
     name: agent.name,
     systemPrompt: agent.systemPrompt,
-    domain,
-    tags: [],
   }
-}
-
-/**
- * Extract domain hint from agent metadata
- */
-function extractDomain(
-  name: string,
-  systemPrompt: string,
-  tags: string[]
-): string {
-  const combined = `${name} ${systemPrompt} ${tags.join(' ')}`.toLowerCase()
-
-  // Domain patterns sorted by keyword length (longest first) to avoid partial matches
-  const domainPatterns: [string, string][] = [
-    ['teknik destek', 'teknik destek'],
-    ['müşteri hizmetleri', 'müşteri hizmetleri'],
-    ['customer service', 'müşteri hizmetleri'],
-    ['rezervasyon', 'seyahat rezervasyonu'],
-    ['e-ticaret', 'e-ticaret'],
-    ['ecommerce', 'e-ticaret'],
-    ['sipariş', 'pizza siparişi'],
-    ['siparis', 'pizza siparişi'],
-    ['seyahat', 'seyahat rezervasyonu'],
-    ['müşteri', 'müşteri hizmetleri'],
-    ['musteri', 'müşteri hizmetleri'],
-    ['travel', 'seyahat rezervasyonu'],
-    ['booking', 'seyahat rezervasyonu'],
-    ['pizza', 'pizza siparişi'],
-    ['satış', 'satış'],
-    ['satis', 'satış'],
-    ['sales', 'satış'],
-    ['tech', 'teknik destek'],
-    ['support', 'müşteri hizmetleri'],
-    ['customer', 'müşteri hizmetleri'],
-  ]
-
-  for (const [keyword, domain] of domainPatterns) {
-    if (combined.includes(keyword)) {
-      return domain
-    }
-  }
-
-  // Fallback: use first word from agent name
-  const firstWord = name.split(' ')[0]
-  return firstWord.toLowerCase() || 'müşteri hizmetleri'
 }
 
 /**

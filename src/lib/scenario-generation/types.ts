@@ -33,8 +33,6 @@ export interface AgentContext {
   id: string
   name: string
   systemPrompt: string
-  domain: string  // e.g., "pizza ordering", "tech support", "travel booking"
-  tags: string[]  // Existing agent tags for domain hints
 }
 
 // Prompt input for generation
@@ -102,7 +100,6 @@ export interface ValidationResult {
 
 // GET /api/generation/generate metadata response
 export interface GenerationMetadataResponse {
-  availableDomains: string[]       // Example domains
   scenarioTypes: ScenarioType[]    // Available scenario types
   complexityLevels: ComplexityLevel[] // Available complexity levels
   defaultModel: string             // Model used for generation

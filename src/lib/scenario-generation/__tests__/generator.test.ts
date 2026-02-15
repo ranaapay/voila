@@ -149,7 +149,7 @@ describe('generateScenarios', () => {
     // Agent should have been fetched
     expect(mockAgentFindFirst).toHaveBeenCalledTimes(1)
 
-    // Prompt builder should have received agent context with extracted domain
+    // Prompt builder should have received agent context
     expect(mockBuildPrompt).toHaveBeenCalledTimes(1)
     const promptInput = mockBuildPrompt.mock.calls[0][0]
     expect(promptInput.agentContext.name).toBe('Pizza Siparis Temsilcisi')
@@ -157,54 +157,6 @@ describe('generateScenarios', () => {
     expect(promptInput.scenarioType).toBe('success')
     expect(promptInput.complexity).toBe('medium')
     expect(promptInput.count).toBe(2)
-  })
-
-  it('extracts domain correctly from Turkish agent name', async () => {
-    // "Pizza Siparis Temsilcisi" should map to "pizza siparişi" domain
-    await generateScenarios(defaultInput)
-
-    const promptInput = mockBuildPrompt.mock.calls[0][0]
-    expect(promptInput.agentContext.domain).toBe('pizza siparişi')
-  })
-
-  it('extracts domain for different Turkish agent names', async () => {
-    // Test with a travel agent
-    mockAgentFindFirst.mockResolvedValue({
-      ...turkishAgent,
-      name: 'Seyahat Rezervasyon Temsilcisi',
-      systemPrompt: 'Sen bir seyahat rezervasyon temsilcisisin.',
-    })
-
-    await generateScenarios(defaultInput)
-
-    const promptInput = mockBuildPrompt.mock.calls[0][0]
-    expect(promptInput.agentContext.domain).toBe('seyahat rezervasyonu')
-  })
-
-  it('extracts domain from system prompt when name has no keywords', async () => {
-    mockAgentFindFirst.mockResolvedValue({
-      ...turkishAgent,
-      name: 'Destek Botu',
-      systemPrompt: 'Sen bir teknik destek temsilcisisin. Kullanicilara teknik sorunlarda yardimci olursun.',
-    })
-
-    await generateScenarios(defaultInput)
-
-    const promptInput = mockBuildPrompt.mock.calls[0][0]
-    expect(promptInput.agentContext.domain).toBe('teknik destek')
-  })
-
-  it('falls back to first word of agent name when no keyword matches', async () => {
-    mockAgentFindFirst.mockResolvedValue({
-      ...turkishAgent,
-      name: 'Ozel Temsilci',
-      systemPrompt: 'Genel yardim sagla.',
-    })
-
-    await generateScenarios(defaultInput)
-
-    const promptInput = mockBuildPrompt.mock.calls[0][0]
-    expect(promptInput.agentContext.domain).toBe('ozel')
   })
 
   it('calls generateText via retryWithBackoff', async () => {

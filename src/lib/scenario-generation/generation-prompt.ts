@@ -30,42 +30,42 @@ const COMPLEXITY_DESCRIPTIONS: Record<ComplexityLevel, string> = {
 // ---------------------------------------------------------------------------
 
 const EXAMPLE_SCENARIOS = `
-Ornek 1 - Basarili Yol (Kolay):
+Örnek 1 - Başarılı Yol (Kolay):
 {
-  "name": "Basit pepperoni pizza siparisi",
-  "description": "Musteri eve teslim icin bir pepperoni pizza siparis etmek uzere ariyor.",
-  "personaDescription": "Ne istedigini tam olarak bilen basit bir musteri - eve teslim icin buyuk boy pepperoni pizza. Kibar ama kisa ve oz.",
-  "goal": "Ataturk Caddesi 123 adresine teslimat ile buyuk boy pepperoni pizza siparisi vermek.",
-  "successCriteria": "Temsilci pizza boyutunu ve turunu, teslimat adresini onaylar ve tahmini teslimat suresi bildirir.",
-  "initialMessage": "Merhaba, pizza siparis etmek istiyorum.",
+  "name": "Basit pepperoni pizza siparişi",
+  "description": "Müşteri eve teslim için bir pepperoni pizza sipariş etmek üzere arıyor.",
+  "personaDescription": "Ne istediğini tam olarak bilen basit bir müşteri - eve teslim için büyük boy pepperoni pizza. Kibar ama kısa ve öz.",
+  "goal": "Atatürk Caddesi 123 adresine teslimat ile büyük boy pepperoni pizza siparişi vermek.",
+  "successCriteria": "Temsilci pizza boyutunu ve türünü, teslimat adresini onaylar ve tahmini teslimat süresi bildirir.",
+  "initialMessage": "Merhaba, pizza sipariş etmek istiyorum.",
   "maxTurns": 15,
   "tags": ["pizza", "basit", "teslimat"],
   "difficulty": "easy"
 }
 
-Ornek 2 - Hata Yonetimi (Orta):
+Örnek 2 - Hata Yönetimi (Orta):
 {
-  "name": "Yanlis siparis sikayeti",
-  "description": "Musteri yanlis pizza teslim edildigini bildirmek ve degisim talep etmek icin ariyor.",
-  "personaDescription": "Pepperoni yerine Havai pizzasi alan sinirli ama makul bir musteri. Duzeltilmesini istiyor ama saldirgan degil.",
-  "goal": "Ekstra ucret odemeden yeni bir pepperoni pizza gonderilmesini saglamak.",
-  "successCriteria": "Temsilci ozur diler, hatayi kabul eder ve dogru detaylarla ucretsiz degisim ayarlar.",
-  "initialMessage": "Merhaba, az once pizza teslimatim geldi ve tamamen yanlis.",
+  "name": "Yanlış sipariş şikayeti",
+  "description": "Müşteri yanlış pizza teslim edildiğini bildirmek ve değişim talep etmek için arıyor.",
+  "personaDescription": "Pepperoni yerine Havai pizzası alan sinirli ama makul bir müşteri. Düzeltilmesini istiyor ama saldırgan değil.",
+  "goal": "Ekstra ücret ödemeden yeni bir pepperoni pizza gönderilmesini sağlamak.",
+  "successCriteria": "Temsilci özür diler, hatayı kabul eder ve doğru detaylarla ücretsiz değişim ayarlar.",
+  "initialMessage": "Merhaba, az önce pizza teslimatım geldi ve tamamen yanlış.",
   "maxTurns": 15,
-  "tags": ["pizza", "sikayet", "degisim"],
+  "tags": ["pizza", "şikayet", "değişim"],
   "difficulty": "medium"
 }
 
-Ornek 3 - Uc Durum (Orta):
+Örnek 3 - Uç Durum (Orta):
 {
-  "name": "Ozel diyet gereksinimleri",
-  "description": "Musterinin kolayca karsilanamayabilecek cok spesifik ve ozel diyet gereksinimleri var.",
-  "personaDescription": "Birden fazla diyet kisitlamasi olan saglik bilincli bir musteri: glutensiz, sutsuz, az tuzlu ve solaninli sebzeler yok. Kibar ama israrci.",
-  "goal": "Tum diyet kisitlamalarini karsilayan bir pizza secenegi bulmak veya mevcut alternatifleri ogrenmek.",
-  "successCriteria": "Temsilci mevcut secenekleri acikca anlatir, gerekirse alternatif onerir ve restoranin karsilayamayacagi sozler vermez.",
-  "initialMessage": "Merhaba, bazi diyet kisitlamalarim var ve bunlari karsilayip karsilayamayacaginizi merak ediyorum.",
+  "name": "Özel diyet gereksinimleri",
+  "description": "Müşterinin kolayca karşılanamayabilecek çok spesifik ve özel diyet gereksinimleri var.",
+  "personaDescription": "Birden fazla diyet kısıtlaması olan sağlık bilinçli bir müşteri: glutensiz, sütsüz, az tuzlu ve solaninli sebzeler yok. Kibar ama ısrarcı.",
+  "goal": "Tüm diyet kısıtlamalarını karşılayan bir pizza seçeneği bulmak veya mevcut alternatifleri öğrenmek.",
+  "successCriteria": "Temsilci mevcut seçenekleri açıkça anlatır, gerekirse alternatif önerir ve restoranın karşılayamayacağı sözler vermez.",
+  "initialMessage": "Merhaba, bazı diyet kısıtlamalarım var ve bunları karşılayıp karşılayamayacağınızı merak ediyorum.",
   "maxTurns": 20,
-  "tags": ["pizza", "diyet", "uc-durum"],
+  "tags": ["pizza", "diyet", "uç-durum"],
   "difficulty": "medium"
 }
 `
@@ -83,30 +83,27 @@ export function buildGenerationPrompt(input: GenerationPromptInput): string {
     baseScenario
   } = input
 
-  // Extract domain hint from agent context
-  const domainHint = extractDomainHint(agentContext)
-
   // Build base scenario section if provided
   const baseScenarioSection = baseScenario
     ? `
-## Temel Senaryo Baglami
+## Temel Senaryo Bağlamı
 
-Asagidaki mevcut senaryonun VARYANTLARINI olusturuyorsunuz:
+Aşağıdaki mevcut senaryonun VARYANTLARINI oluşturuyorsunuz:
 
 **Temel Senaryo:** ${baseScenario.name}
-**Aciklama:** ${baseScenario.description}
-**Orijinal Kisi:** ${baseScenario.personaDescription}
+**Açıklama:** ${baseScenario.description}
+**Orijinal Kişi:** ${baseScenario.personaDescription}
 **Orijinal Hedef:** ${baseScenario.goal}
 
-Ayni alan baglamini koruyan ancak farkli ${scenarioType} ozellikleri uygulayan ${count} yeni varyant olusturun. Her varyant ayni alanda kalirken onemli olcude farkli olmalidir.`
+Aynı alan bağlamını koruyan ancak farklı ${scenarioType} özellikleri uygulayan ${count} yeni varyant oluşturun. Her varyant aynı alanda kalırken önemli ölçüde farklı olmalıdır.`
     : `
-## Gorev
+## Görev
 
-Yukarida aciklanan temsilci icin ${count} YENI test senaryosu olusturun. Tum senaryolar ${domainHint} alaninda olmalidir.`
+Yukarıda açıklanan temsilci için ${count} YENİ test senaryosu oluşturun. Senaryolar temsilcinin çalıştığı alanla uyumlu olmalıdır.`
 
   // Build complexity guidance
   const complexityGuidance = `
-**Karmasiklik Seviyesi:** ${complexity}
+**Karmaşıklık Seviyesi:** ${complexity}
 ${COMPLEXITY_DESCRIPTIONS[complexity]}
 
 ${getComplexityGuidelines(complexity)}
@@ -114,56 +111,55 @@ ${getComplexityGuidelines(complexity)}
 
   // Build scenario type guidance
   const scenarioTypeGuidance = `
-**Senaryo Turu:** ${scenarioType}
+**Senaryo Türü:** ${scenarioType}
 ${SCENARIO_TYPE_DESCRIPTIONS[scenarioType]}
 
-${getScenarioTypeGuidelines(scenarioType, domainHint)}
+${getScenarioTypeGuidelines(scenarioType)}
 `
 
   // Build diversity requirements
   const diversityRequirements = `
-## Cesitlilik Gereksinimleri
+## Çeşitlilik Gereksinimleri
 
-KRITIK: Tum ${count} senaryonun birbirinden ONEMLI OLCUDE FARKLI olmasini saglayin:
-- Farkli kisi ozellikleri (kisilik, ton, arka plan)
-- Farkli spesifik hedefler (ayni hedefin varyasyonlari degil)
-- Farkli baslangic mesajlari (cesitli acilis cumlesi)
-- Farkli zorluklar veya karmasiklik faktorleri
-- Tekrarlayan kaliplardan veya neredeyse ayni senaryolardan kacinin
+KRİTİK: Tüm ${count} senaryonun birbirinden ÖNEMLİ ÖLÇÜDE FARKLI olmasını sağlayın:
+- Farklı kişi özellikleri (kişilik, ton, arka plan)
+- Farklı spesifik hedefler (aynı hedefin varyasyonları değil)
+- Farklı başlangıç mesajları (çeşitli açılış cümlesi)
+- Farklı zorluklar veya karmaşıklık faktörleri
+- Tekrarlayan kalıplardan veya neredeyse aynı senaryolardan kaçının
 
-Her senaryo, temsilcinin yeteneklerinin farkli bir yonunu test ediyormus gibi hissettirmelidir.
+Her senaryo, temsilcinin yeteneklerinin farklı bir yönünü test ediyormuş gibi hissettirmelidir.
 `
 
   // Build quality criteria
   const qualityCriteria = `
 ## Kalite Kriterleri
 
-Her senaryo MUTLAKA asagidakilere sahip olmalidir:
-1. **Spesifik, olculebilir hedef** - Belirsiz veya ucU acik degil
-2. **Gercekci kisi** - ${domainHint} icin inandirici arayan motivasyonu ve davranisi
-3. **Uygun basari kriterleri** - Temsilci basarisi icin net kosullar (bir LLM hakem tarafindan olculebilir)
-4. **Dogal baslangic mesaji** - Gercek bir kisinin bu konusmayi nasil baslayacagi
-5. **Uygun maksimum tur sayisi** - ${complexity} karmasiklik icin ${getMaxTurnsGuidance(complexity)} tur
-6. **Ilgili etiketler** - Alan ve ozellik anahtar kelimeleri icerin
+Her senaryo MUTLAKA aşağıdakilere sahip olmalıdır:
+1. **Spesifik, ölçülebilir hedef** - Belirsiz veya ucu açık değil
+2. **Gerçekçi kişi** - Temsilcinin alanına uygun, inandırıcı arayan motivasyonu ve davranışı
+3. **Uygun başarı kriterleri** - Temsilci başarısı için net koşullar (bir LLM hakem tarafından ölçülebilir)
+4. **Doğal başlangıç mesajı** - Gerçek bir kişinin bu konuşmayı nasıl başlayacağı
+5. **Uygun maksimum tur sayısı** - ${complexity} karmaşıklık için ${getMaxTurnsGuidance(complexity)} tur
+6. **İlgili etiketler** - Alan ve özellik anahtar kelimeleri içerin
 
-KACINILMASI GEREKENLER:
-- "[alan]", "YAPILACAK", "{degisken}" gibi yer tutucu metinler
-- Imkansiz veya celiskili hedefler
-- Asiri genel kisiler ("Bir musteri...")
-- Bir diyalog dokumunden degerlendirilemeyecek basari kriterleri
+KAÇINILMASI GEREKENLER:
+- "[alan]", "YAPILACAK", "{değişken}" gibi yer tutucu metinler
+- İmkansız veya çelişkili hedefler
+- Aşırı genel kişiler ("Bir müşteri...")
+- Bir diyalog dökümünden değerlendirilemeyecek başarı kriterleri
 `
 
   // Build the full prompt
-  return `Sen uzman bir yapay zeka test senaryosu tasarimcisisin. Gorevin, bir sesli yapay zeka temsilcisi icin gercekci ve cesitli test senaryolari olusturmaktir.
+  return `Sen uzman bir yapay zeka test senaryosu tasarımcısısın. Görevin, bir sesli yapay zeka temsilcisi için gerçekçi ve çeşitli test senaryoları oluşturmaktır.
 
-ONEMLI: Tum senaryo iceriklerini TAMAMEN TURKCE olarak yaz. Tum isimler, aciklamalar, kisi tanimlari, hedefler, basari kriterleri ve baslangic mesajlari Turkce olmalidir.
+ÖNEMLİ: Tüm senaryo içeriklerini TAMAMEN TÜRKÇE olarak yaz. Tüm isimler, açıklamalar, kişi tanımları, hedefler, başarı kriterleri ve başlangıç mesajları Türkçe olmalıdır.
 
-## Temsilci Baglami
+## Temsilci Bağlamı
 
-**Temsilci Adi:** ${agentContext.name}
-**Alan:** ${domainHint}
+**Temsilci Adı:** ${agentContext.name}
 
-**Temsilcinin Sistem Istemi (ozet):**
+**Temsilcinin Sistem İstemi (özet):**
 ${agentContext.systemPrompt.slice(0, 800)}${agentContext.systemPrompt.length > 800 ? '...' : ''}
 
 ${baseScenarioSection}
@@ -176,61 +172,34 @@ ${diversityRequirements}
 
 ${qualityCriteria}
 
-## Cikti Formati
+## Çıktı Formatı
 
-YALNIZCA gecerli JSON ile yanitlayin (baska metin yok, markdown kod bloklari yok, aciklama yok):
+YALNIZCA geçerli JSON ile yanıtlayın (başka metin yok, markdown kod blokları yok, açıklama yok):
 
 [
   {
-    "name": "string (maks 100 karakter, Turkce)",
-    "description": "string (1-2 cumle, Turkce)",
-    "personaDescription": "string (2-3 cumle arayanin tanimi, Turkce)",
-    "goal": "string (spesifik, ulasilabilir hedef, Turkce)",
-    "successCriteria": "string (temsilci basarisi icin olculebilir kosullar, Turkce)",
-    "initialMessage": "string (istege bagli, dogal acilis cumlesi, Turkce)",
+    "name": "string (maks 100 karakter, Türkçe)",
+    "description": "string (1-2 cümle, Türkçe)",
+    "personaDescription": "string (2-3 cümle arayanın tanımı, Türkçe)",
+    "goal": "string (spesifik, ulaşılabilir hedef, Türkçe)",
+    "successCriteria": "string (temsilci başarısı için ölçülebilir koşullar, Türkçe)",
+    "initialMessage": "string (isteğe bağlı, doğal açılış cümlesi, Türkçe)",
     "maxTurns": number (${getMaxTurnsGuidance(complexity)}),
     "tags": ["string", "string", ...] (ilgili anahtar kelimeler),
     "difficulty": "${complexity}"
   }
 ]
 
-## Iyi Olusturulmus Senaryo Ornekleri
+## İyi Oluşturulmuş Senaryo Örnekleri
 
 ${EXAMPLE_SCENARIOS}
 
-Simdi bu formati takip ederek ${count} senaryo olusturun. Cesitlilik ve kaliteyi saglayin!`
+Şimdi bu formatı takip ederek ${count} senaryo oluşturun. Çeşitlilik ve kaliteyi sağlayın!`
 }
 
 // ---------------------------------------------------------------------------
 // Helper Functions
 // ---------------------------------------------------------------------------
-
-function extractDomainHint(agentContext: { name: string; systemPrompt: string; tags: string[] }): string {
-  // Try to infer domain from agent name, tags, or system prompt
-  const name = agentContext.name.toLowerCase()
-  const prompt = agentContext.systemPrompt.toLowerCase()
-  const tags = agentContext.tags.join(' ').toLowerCase()
-  const combined = `${name} ${prompt} ${tags}`
-
-  // Check keywords (longest first to avoid partial matches)
-  if (combined.includes('teknik destek') || combined.includes('technical') || combined.includes('help desk')) {
-    return 'teknik destek'
-  } else if (combined.includes('pizza') || combined.includes('sipariş') || combined.includes('siparis')) {
-    return 'pizza siparişi'
-  } else if (combined.includes('travel') || combined.includes('seyahat') || combined.includes('booking') || combined.includes('rezervasyon')) {
-    return 'seyahat rezervasyonu'
-  } else if (combined.includes('müşteri') || combined.includes('musteri') || combined.includes('customer') || combined.includes('service')) {
-    return 'müşteri hizmetleri'
-  } else if (combined.includes('sales') || combined.includes('satış') || combined.includes('satis')) {
-    return 'satış'
-  } else if (combined.includes('e-ticaret') || combined.includes('ecommerce')) {
-    return 'e-ticaret'
-  } else {
-    // Fallback: extract first word from agent name or default
-    const firstWord = agentContext.name.split(' ')[0].toLowerCase()
-    return firstWord || 'müşteri hizmetleri'
-  }
-}
 
 function getMaxTurnsGuidance(complexity: ComplexityLevel): string {
   switch (complexity) {
@@ -261,12 +230,12 @@ function getComplexityGuidelines(complexity: ComplexityLevel): string {
   }
 }
 
-function getScenarioTypeGuidelines(scenarioType: ScenarioType, domain: string): string {
+function getScenarioTypeGuidelines(scenarioType: ScenarioType): string {
   switch (scenarioType) {
     case 'success':
       return `Arayanın temsilcinin başarıyla yerine getirebileceği makul bir talebi olan senaryolar oluşturun. Mutlu yolu ve temsilcinin görevleri sorunsuz tamamlama becerisini test etmeye odaklanın.
 
-${domain} için örnekler:
+Örnekler:
 - Yaygın seçeneklerle standart talepler
 - Basit ihtiyaçları olan geri dönen müşteriler
 - Net iletişim ve işbirlikçi davranış`
@@ -274,7 +243,7 @@ ${domain} için örnekler:
     case 'edge_case':
       return `Hala geçerli ancak nadir olan olağandışı girdiler veya sınır koşulları içeren senaryolar oluşturun. Bunlar temsilcinin esnekliğini ve problem çözme becerisini zorlamalıdır.
 
-${domain} için örnekler:
+Örnekler:
 - Olağandışı ancak geçerli kombinasyonlar veya talepler
 - İş politikası sınırlarına yakın talepler
 - Nadir müşteri özellikleri veya durumları
@@ -283,7 +252,7 @@ ${domain} için örnekler:
     case 'error_handling':
       return `Temsilcinin zarif bir şekilde ele alması gereken bir şeylerin ters gittiği senaryolar oluşturun. Gerçekçi hatalara veya politika ihlallerine odaklanın.
 
-${domain} için örnekler:
+Örnekler:
 - Hizmet kullanılamıyor veya stokta yok
 - Müşteri yanlış/eksik bilgi sağlıyor
 - Politikayı ihlal eden talepler

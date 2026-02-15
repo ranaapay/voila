@@ -43,14 +43,6 @@ export async function GET() {
     ) * 100
 
     const metadata: GenerationMetadataResponse = {
-      availableDomains: [
-        'pizza ordering',
-        'technical support',
-        'travel booking',
-        'customer service',
-        'sales',
-        'e-commerce',
-      ],
       scenarioTypes: ['success', 'edge_case', 'error_handling', 'adversarial', 'mixed'],
       complexityLevels: ['easy', 'medium', 'hard', 'extreme'],
       defaultModel: judgeModel,

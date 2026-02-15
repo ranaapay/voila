@@ -10,10 +10,8 @@ function makeInput(overrides: Partial<GenerationPromptInput> = {}): GenerationPr
   return {
     agentContext: {
       id: 'agent-1',
-      name: 'Pizza Siparis Asistani',
-      systemPrompt: 'Sen bir pizza siparis hatti temsilcisisin.',
-      domain: 'pizza siparisi',
-      tags: ['pizza', 'siparis'],
+      name: 'Pizza Sipariş Asistanı',
+      systemPrompt: 'Sen bir pizza sipariş hattı temsilcisisin.',
     },
     scenarioType: 'success',
     complexity: 'medium',
@@ -30,27 +28,25 @@ describe('buildGenerationPrompt', () => {
   it('output contains core Turkish instruction keywords', () => {
     const prompt = buildGenerationPrompt(makeInput())
 
-    // Main section headers / keywords must be in Turkish (ASCII Turkish used in source)
-    expect(prompt).toContain('TURKCE')
+    expect(prompt).toContain('TÜRKÇE')
     expect(prompt).toContain('Kalite Kriterleri')
-    expect(prompt).toContain('Cesitlilik Gereksinimleri')
+    expect(prompt).toContain('Çeşitlilik Gereksinimleri')
   })
 
   it('contains Turkish section headers', () => {
     const prompt = buildGenerationPrompt(makeInput())
 
-    expect(prompt).toContain('Temsilci Baglami')
-    expect(prompt).toContain('Cikti Formati')
-    expect(prompt).toContain('Iyi Olusturulmus Senaryo Ornekleri')
+    expect(prompt).toContain('Temsilci Bağlamı')
+    expect(prompt).toContain('Çıktı Formatı')
+    expect(prompt).toContain('İyi Oluşturulmuş Senaryo Örnekleri')
   })
 
   it('example scenarios contain Turkish text', () => {
     const prompt = buildGenerationPrompt(makeInput())
 
-    // Examples must include Turkish content
     expect(prompt).toContain('Merhaba')
-    expect(prompt).toContain('pepperoni pizza siparisi')
-    expect(prompt).toContain('Basit pepperoni pizza siparisi') // example scenario name
+    expect(prompt).toContain('pepperoni pizza siparişi')
+    expect(prompt).toContain('Basit pepperoni pizza siparişi') // example scenario name
   })
 
   it('does NOT contain English example text', () => {
@@ -97,80 +93,46 @@ describe('buildGenerationPrompt', () => {
     expect(hardPrompt).toContain('Birden fazla hedef veya kısıtlama')
   })
 
-  it('domain hint extraction works for Turkish agent names', () => {
+  it('includes agent name and system prompt in the prompt', () => {
     const prompt = buildGenerationPrompt(
       makeInput({
         agentContext: {
           id: 'a1',
-          name: 'Teknik Destek Hatti',
+          name: 'Teknik Destek Hattı',
           systemPrompt: 'Teknik destek temsilcisisin.',
-          domain: 'teknik destek',
-          tags: ['teknik'],
         },
       })
     )
 
-    expect(prompt).toContain('teknik destek')
-  })
-
-  it('domain hint extraction works for English agent names', () => {
-    const prompt = buildGenerationPrompt(
-      makeInput({
-        agentContext: {
-          id: 'a2',
-          name: 'Travel Booking Assistant',
-          systemPrompt: 'You are a travel booking assistant.',
-          domain: 'travel',
-          tags: ['travel', 'booking'],
-        },
-      })
-    )
-
-    expect(prompt).toContain('seyahat rezervasyonu')
-  })
-
-  it('falls back to first word of agent name for unknown domains', () => {
-    const prompt = buildGenerationPrompt(
-      makeInput({
-        agentContext: {
-          id: 'a3',
-          name: 'Garanti Takip Merkezi',
-          systemPrompt: 'Garanti islemleri yonetirsin.',
-          domain: 'garanti',
-          tags: [],
-        },
-      })
-    )
-
-    // Should fallback to first word lowercase
-    expect(prompt).toContain('garanti')
+    expect(prompt).toContain('Teknik Destek Hattı')
+    expect(prompt).toContain('Teknik destek temsilcisisin.')
   })
 
   it('renders base scenario section in Turkish when provided', () => {
     const prompt = buildGenerationPrompt(
       makeInput({
         baseScenario: {
-          name: 'Basit Pizza Siparisi',
-          description: 'Musteri bir pizza siparis ediyor.',
-          personaDescription: 'Kibar bir musteri.',
-          goal: 'Pepperoni pizza siparis etmek.',
-          successCriteria: 'Temsilci siparisi onaylar.',
+          name: 'Basit Pizza Siparişi',
+          description: 'Müşteri bir pizza sipariş ediyor.',
+          personaDescription: 'Kibar bir müşteri.',
+          goal: 'Pepperoni pizza sipariş etmek.',
+          successCriteria: 'Temsilci siparişi onaylar.',
         },
       })
     )
 
-    expect(prompt).toContain('Temel Senaryo Baglami')
+    expect(prompt).toContain('Temel Senaryo Bağlamı')
     expect(prompt).toContain('VARYANTLARINI')
-    expect(prompt).toContain('Orijinal Kisi')
+    expect(prompt).toContain('Orijinal Kişi')
     expect(prompt).toContain('Orijinal Hedef')
-    expect(prompt).toContain('Basit Pizza Siparisi')
+    expect(prompt).toContain('Basit Pizza Siparişi')
   })
 
   it('renders task section when no base scenario is provided', () => {
     const prompt = buildGenerationPrompt(makeInput({ baseScenario: undefined }))
 
-    expect(prompt).toContain('Gorev')
-    expect(prompt).toContain('YENI test senaryosu')
+    expect(prompt).toContain('Görev')
+    expect(prompt).toContain('YENİ test senaryosu')
   })
 
   it('includes the requested count in the prompt', () => {
