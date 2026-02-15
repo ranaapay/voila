@@ -1,10 +1,12 @@
-import { generateWithFal } from "@/lib/llm/client";
-import { judgeModel } from "@/lib/llm/models";
+import { generateWithOpenAI } from "@/lib/llm/openai-direct";
 import { buildJudgePrompt } from "./judge-prompt";
 import { buildVoiceJudgePrompt } from "./voice-judge-prompt";
 import { retryWithBackoff } from "@/lib/llm/retry";
 import { calculateCost } from "@/lib/simulation/cost-tracker";
 import type { AudioFeatures } from "@/lib/audio/features";
+
+// Use direct OpenAI model ID (not OpenRouter format)
+const JUDGE_MODEL = "gpt-4o-mini";
 
 export interface MetricInput {
   name: string;
@@ -86,8 +88,8 @@ async function evaluateMetric(params: {
     });
 
     const result = await retryWithBackoff(() =>
-      generateWithFal({
-        model: judgeModel,
+      generateWithOpenAI({
+        model: JUDGE_MODEL,
         prompt,
         temperature: 0,
       })
@@ -138,8 +140,8 @@ async function evaluateVoiceMetric(params: {
     });
 
     const result = await retryWithBackoff(() =>
-      generateWithFal({
-        model: judgeModel,
+      generateWithOpenAI({
+        model: JUDGE_MODEL,
         prompt,
         temperature: 0,
       })
@@ -245,7 +247,7 @@ export async function evaluateConversation(params: {
   );
   const totalCostCents = scores.reduce(
     (sum, s) =>
-      sum + calculateCost(judgeModel, s.inputTokens ?? 0, s.outputTokens ?? 0),
+      sum + calculateCost("openai/gpt-4o-mini", s.inputTokens ?? 0, s.outputTokens ?? 0),
     0
   );
 
