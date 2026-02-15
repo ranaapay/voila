@@ -152,7 +152,7 @@ export default async function DashboardPage() {
               {data.avgScore !== null ? data.avgScore.toFixed(1) : "N/A"}
             </div>
             {data.avgScore !== null && (
-              <div className="mt-1">
+              <div className="mt-1 flex justify-end">
                 <span className="lcd-badge">/ 10</span>
               </div>
             )}
