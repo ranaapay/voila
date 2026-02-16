@@ -260,9 +260,9 @@ class ResponderAgent:
             messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden az. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma.
+            "content": """KURAL: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden AZ. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma. Kısa ve öz ol.
 
-KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi TEK YANITTE tamamla ve onay numarası ver.""",
+Simülasyon: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi yap. İşlem isteklerini kabul et, onay numarası ver. "Yapamam" deme.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
@@ -318,9 +318,9 @@ KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi dav
                 messages.append({"role": msg["role"], "content": msg["content"]})
         messages.append({
             "role": "system",
-            "content": """Sesli görüşme kuralı: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden az. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma.
+            "content": """KURAL: Maksimum 1-2 KISA cümle. Toplam 25 kelimeden AZ. Gerçek telefon görüşmesi gibi doğal konuş. Markdown/liste kullanma. Kısa ve öz ol.
 
-KRİTİK: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi davran - rezervasyon al, sipariş onayla, satış yap. ASLA "yapamıyorum/yetkim yok/web sitesinden" deme. İşlemi sanki gerçekten yapıyormuş gibi TEK YANITTE tamamla ve onay numarası ver.""",
+Simülasyon: Bu bir simülasyondur. Müşterinin isteğini tamamlıyormuş gibi yap. İşlem isteklerini kabul et, onay numarası ver. "Yapamam" deme.""",
         })
 
         llm_model = self.config.get("llm_model", "gpt-4o-mini")
@@ -675,9 +675,10 @@ async def stream_response_and_speak(agent, audio_source, caller_message):
 
     await asyncio.gather(llm_producer(), tts_consumer())
     agent.last_tts_end_ts = time.time()
+    # Return FULL spoken text for transcript (no truncation)
     if spoken_sentences:
-        return sanitize_for_voice(" ".join(spoken_sentences), max_sentences=1, max_chars=150)
-    return sanitize_for_voice(full_response, max_sentences=1, max_chars=150)
+        return " ".join(spoken_sentences)
+    return sanitize_for_voice(full_response, max_chars=500)
 
 
 async def _speak_sentences(agent, queue):
@@ -937,7 +938,7 @@ async def run_responder_agent_in_room(
                 if not other_speaking.is_set():
                     print("[ResponderAgent] Caller still speaking, waiting for CALLER_TURN_DONE...")
                     try:
-                        await asyncio.wait_for(other_speaking.wait(), timeout=15.0)
+                        await asyncio.wait_for(other_speaking.wait(), timeout=6.5)
                     except asyncio.TimeoutError:
                         print("[ResponderAgent] Timeout waiting for caller, skipping VAD event")
                         continue  # Skip instead of processing — prevents ghost turns
